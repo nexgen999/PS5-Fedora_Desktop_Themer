@@ -17,6 +17,7 @@ from ..config import AppConfig, AppPaths, GITHUB_REPO  # noqa: E402
 from ..installer import Manifest  # noqa: E402
 from ..terminal import JournalView, TerminalWidget  # noqa: E402
 from .browse import BrowsePage  # noqa: E402
+from .config_page import ConfigPage  # noqa: E402
 from .dialogs import ChangelogDialog, show_about  # noqa: E402
 from .installed import InstalledPage  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
@@ -51,6 +52,7 @@ class StudioWindow(Adw.ApplicationWindow):
         # Pages
         self.browse_page = BrowsePage(self)
         self.installed_page = InstalledPage(self)
+        self.config_page = ConfigPage(self)
         self.terminal_page, self.journal, self.terminal = self._build_terminal_page()
 
         self.view_stack = Adw.ViewStack()
@@ -58,6 +60,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self.view_stack.set_hexpand(True)
         self.view_stack.add_titled_with_icon(self.browse_page, "browse", "Parcourir", "system-search-symbolic")
         self.view_stack.add_titled_with_icon(self.installed_page, "installed", "Installés", "folder-download-symbolic")
+        self.view_stack.add_titled_with_icon(self.config_page, "config", "Configurer", "emblem-system-symbolic")
         self.view_stack.add_titled_with_icon(self.terminal_page, "terminal", "Terminal", "utilities-terminal-symbolic")
         self.view_stack.connect("notify::visible-child-name", self._on_view_changed)
 
@@ -194,6 +197,8 @@ class StudioWindow(Adw.ApplicationWindow):
         name = self.view_stack.get_visible_child_name()
         if name == "installed":
             self.installed_page.refresh()
+        elif name == "config":
+            self.config_page.refresh()
         elif name == "terminal":
             self.terminal.grab_focus_terminal()
 
@@ -208,7 +213,14 @@ class StudioWindow(Adw.ApplicationWindow):
 
     def on_item_changed(self) -> None:
         self.installed_page.refresh()
+        self.config_page.refresh()
         self.browse_page.update_installed_state()
+
+    def open_config_for(self, kind: str, target: Any) -> None:
+        """Ouvre la page Configurer et sélectionne l'élément demandé (FoundItem, nom ou chemin)."""
+        self.config_page.refresh()
+        self.config_page.request_select(kind, target)
+        self.view_stack.set_visible_child_name("config")
 
     def set_auto_update(self, enabled: bool) -> None:
         self.config.auto_update = enabled

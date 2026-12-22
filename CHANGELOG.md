@@ -6,6 +6,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respe
 ## [0.1.0] - 2026-12-22
 
 ### Ajouté
+- Détection automatique des thèmes, icônes, curseurs, fonds d'écran et extensions déjà installés (`~/.local/share/themes`, `~/.themes`, `~/.local/share/icons`, `~/.icons`, `~/.local/share/backgrounds`, `~/.local/share/gnome-shell/extensions`) dans la page « Installés », avec mention « Détecté sur le système » et suppression possible.
+- Page « Configurer » : sélection et application d'un thème GTK (`gsettings gtk-theme` + `color-scheme`), d'un thème GNOME Shell (extension *User Themes*), d'icônes, de curseurs et d'un fond d'écran (vignettes cliquables), avec affichage des réglages actuels et aperçu visuel.
+- Activation / désactivation des extensions GNOME Shell depuis la page « Configurer » (`gnome-extensions enable/disable`).
+- Bouton « Configurer » dans la fiche d'un élément et dans chaque ligne de la page « Installés ».
 - Installation automatique des composants Fedora manquants (`python3-gobject`, `gtk4`, `libadwaita`, `vte291-gtk4`) avec `dnf` via `pkexec` ou `sudo`, au démarrage de l'application et dans `install.sh`, puis relance automatique.
 - Installation directe en une ligne depuis GitHub : `curl -fsSL https://raw.githubusercontent.com/nexgen999/PS5-Fedora_Desktop_Themer/main/install.sh | bash`.
 - Icône d'éditeur de thème (palette, pinceau et fenêtre GNOME) en PNG 512×512 et SVG.

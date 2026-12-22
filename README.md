@@ -80,7 +80,9 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
 - **Aperçu visuel** : vignettes dans la grille et galerie d'aperçus dans la fiche de chaque élément.
 - **Installation automatique** : chaque type va dans le bon dossier GNOME (voir tableau plus bas).
 - **Barre de progression** : téléchargement, extraction et copie sont suivis en direct pour chaque installation.
-- **Désinstallation** : depuis la fiche d'un élément ou depuis la page « Installés ».
+- **Détection des éléments existants** : la page « Installés » scanne `~/.local/share/themes` (et `~/.themes`), `~/.local/share/icons` (et `~/.icons`), `~/.local/share/backgrounds` et `~/.local/share/gnome-shell/extensions` pour afficher aussi les thèmes déjà présents, marqués « Détecté sur le système ».
+- **Page « Configurer »** : choisir et appliquer directement un thème GTK, un thème GNOME Shell, des icônes, des curseurs, un fond d'écran (vignettes) et activer/désactiver les extensions GNOME, avec affichage des réglages actuels.
+- **Désinstallation / suppression** : depuis la fiche d'un élément ou depuis la page « Installés » (éléments installés par l'application ou détectés sur le système).
 - **Terminal intégré** : VTE (shell de l'utilisateur) + journal des opérations de l'application.
 - **Mises à jour automatiques** : l'application interroge GitHub Releases au démarrage, télécharge
   uniquement l'archive minimale de l'application, remplace sa copie installée puis redémarre.
@@ -138,8 +140,9 @@ Les utilisateurs reçoivent alors la mise à jour automatiquement.
 - **Parcourir** : choisissez une catégorie, filtrez avec la recherche, triez, puis cliquez sur une carte.
 - **Fiche d'un élément** : aperçus, description, métadonnées, bouton **Installer** avec barre de
   progression, puis **Désinstaller**.
-- **Installés** : liste des éléments installés, avec bouton de désinstallation et confirmation.
-- **Terminal** : shell intégré et journal des opérations (téléchargements, installations, erreurs, mises à jour).
+- **Installés** : liste des éléments installés par l'application et des éléments détectés sur le système, avec bouton « Configurer » et bouton de suppression.
+- **Configurer** : sélectionnez un thème dans chaque liste puis « Appliquer » (`gsettings`) ; choisissez un fond d'écran par vignette ; activez/désactivez les extensions (`gnome-extensions`).
+- **Terminal** : shell intégré et journal des opérations (téléchargements, installations, applications de réglages, erreurs, mises à jour).
 - **Menu (☰)** : mises à jour, journal des modifications, à propos.
 
 Voir [INSTRUCTION.md](INSTRUCTION.md) pour le guide détaillé.
@@ -164,7 +167,7 @@ Structure du projet :
 
 ```
 bin/fedora-theme-studio        lanceur shell
-src/fedora_theme_studio/       code Python (API OCS, installeur, dépendances, mises à jour, UI GTK4/Adw)
+src/fedora_theme_studio/       code Python (API OCS, installeur, scanner des thèmes, réglages GNOME, dépendances, mises à jour, UI GTK4/Adw)
 data/                          fichier .desktop, appstream, icône PNG/SVG
 docs/screenshots/              captures d'écran (maquettes) utilisées par ce README
 docs/mockup/                   générateur HTML des maquettes

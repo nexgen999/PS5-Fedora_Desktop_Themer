@@ -64,7 +64,31 @@ Options : `./install.sh --skip-deps` (ne pas installer les paquets Fedora) et
 Seuls les fichiers enregistrés par l'application sont supprimés. Le manifeste se trouve dans
 `~/.config/fedora-theme-studio/installed.json`.
 
-## 5. Terminal intégré
+## 5. Configurer le bureau et retrouver les éléments déjà installés
+
+La page **Installés** scanne automatiquement :
+
+- `~/.local/share/themes` et `~/.themes` (thèmes GTK et GNOME Shell) ;
+- `~/.local/share/icons` et `~/.icons` (icônes et curseurs) ;
+- `~/.local/share/backgrounds` (fonds d'écran) ;
+- `~/.local/share/gnome-shell/extensions` (extensions GNOME).
+
+Les éléments installés par l'application sont marqués « Installé le … », les autres « Détecté sur le système ».
+Chaque ligne propose **Configurer** (icône engrenage) et **Supprimer** (corbeille, avec confirmation).
+
+La page **Configurer** permet de choisir et d'appliquer directement à GNOME :
+
+- **Thème GTK** : `gsettings set org.gnome.desktop.interface gtk-theme …` et `color-scheme` (sombre/clair selon le nom) ;
+- **Thème GNOME Shell** : active l'extension *User Themes* puis `gsettings set org.gnome.shell.extensions.user-theme name …` ;
+- **Icônes** : `gsettings set org.gnome.desktop.interface icon-theme …` ;
+- **Curseurs de souris** : `gsettings set org.gnome.desktop.interface cursor-theme …` ;
+- **Fond d'écran** : cliquez sur une vignette puis **Appliquer le fond d'écran** (`picture-uri` et `picture-uri-dark`) ;
+- **Extensions GNOME** : interrupteurs d'activation (`gnome-extensions enable/disable`).
+
+Le réglage actuel de GNOME est affiché en haut de chaque section (« Actuel : … »). Le bouton **Actualiser**
+relit les dossiers et les réglages.
+
+## 6. Terminal intégré
 
 L'onglet **Terminal** contient :
 
@@ -73,7 +97,7 @@ L'onglet **Terminal** contient :
 
 Le bouton **Effacer le journal** vide uniquement le journal, pas le terminal.
 
-## 6. Mises à jour automatiques
+## 7. Mises à jour automatiques
 
 Par défaut, l'application :
 
@@ -92,7 +116,7 @@ Dans le menu **☰** :
 - **Journal des modifications** : affiche `CHANGELOG.md` (F1).
 - **À propos** : version, liens, licence.
 
-## 7. Publier une nouvelle version (mainteneur)
+## 8. Publier une nouvelle version (mainteneur)
 
 1. Modifiez `src/fedora_theme_studio/__init__.py` (`__version__`) et complétez `CHANGELOG.md`.
 2. Commit et push sur `main`.
@@ -107,7 +131,7 @@ Dans le menu **☰** :
    `dist/fedora-theme-studio-0.2.0.zip` et crée la release GitHub avec cette pièce jointe.
 5. Les applications installées détectent la release et se mettent à jour seules.
 
-## 8. Dépannage
+## 9. Dépannage
 
 - **« GTK 4 / Libadwaita manquant »** : l'application tente `dnf install -y` automatiquement. En cas d'échec, installez `python3-gobject gtk4 libadwaita` manuellement puis relancez.
 - **Aucune mise à jour détectée** : vérifiez que la release GitHub contient bien

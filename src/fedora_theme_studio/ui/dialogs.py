@@ -173,6 +173,11 @@ class ItemDialog(Adw.Dialog):
         self.uninstall_button.connect("clicked", self._on_uninstall_clicked)
         actions.append(self.install_button)
         actions.append(self.uninstall_button)
+        self.configure_button = make_button("Configurer", "emblem-system-symbolic", css=("pill",))
+        self.configure_button.set_tooltip_text("Ouvrir la page Configurer pour cet élément")
+        self.configure_button.connect("clicked", self._on_configure)
+        self.configure_button.set_visible(self.kind in {"gtk", "shell", "icons", "cursors", "wallpapers", "extensions"})
+        actions.append(self.configure_button)
 
         page_url = str(item.get("detailpage") or f"{WEBSITE}/p/{cid}")
         link = Gtk.LinkButton(uri=page_url)
@@ -232,6 +237,16 @@ class ItemDialog(Adw.Dialog):
                 return
             self.state_label.set_text("")
             self.state_label.set_visible(False)
+
+    def _on_configure(self, *_args) -> None:
+        entry = self.window.manifest.get(self.item.get("id"))
+        if entry is not None and entry.paths:
+            target = entry.paths[0] if self.kind == "wallpapers" else entry.paths[0]
+        elif self.kind == "extensions":
+            target = str(self.item.get("name") or "")
+        else:
+            target = str(self.item.get("name") or "")
+        self.window.open_config_for(self.kind, target)
 
     def _on_closed(self, *_args) -> None:
         self._alive = False

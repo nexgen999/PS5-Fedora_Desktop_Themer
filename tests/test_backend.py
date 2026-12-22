@@ -397,6 +397,203 @@ class DependenciesTests(unittest.TestCase):
         self.assertIn("curl -fsSL", readme)
 
 
+
+class ScannerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.paths = AppPaths(
+            data_dir=self.base / "share",
+            config_dir=self.base / "config",
+            cache_dir=self.base / "cache",
+            legacy_themes_dir=self.base / "legacy_themes",
+        )
+        self.manifest = Manifest(self.paths.manifest_file)
+        # Thème GTK + Shell + aperçu
+        theme = self.paths.themes_dir / "WhiteSur-Dark"
+        (theme / "gtk-3.0").mkdir(parents=True)
+        (theme / "gtk-4.0").mkdir(parents=True)
+        (theme / "gnome-shell").mkdir(parents=True)
+        (theme / "gnome-shell" / "gnome-shell.css").write_text("/* css */")
+        (theme / "thumbnail.png").write_bytes(b"png")
+        (theme / "index.theme").write_text("[Desktop Entry]\nName=WhiteSur-Dark\n")
+        # Thème legacy dans ~/.themes
+        legacy = self.base / "legacy_themes" / "Orchis"
+        (legacy / "gtk-3.0").mkdir(parents=True)
+        # Icônes
+        icons = self.paths.icons_dir / "Papirus"
+        (icons / "16x16").mkdir(parents=True)
+        (icons / "index.theme").write_text("[Icon Theme]\nName=Papirus\nDirectories=16x16\n")
+        # Curseurs
+        cursors = self.paths.icons_dir / "WhiteSur-cursors"
+        (cursors / "cursors").mkdir(parents=True)
+        (cursors / "cursor.theme").write_text("[Icon Theme]\nName=WhiteSur-cursors\n")
+        (cursors / "cursors" / "left_ptr").write_bytes(b"x")
+        # Fond d'écran
+        (self.paths.backgrounds_dir / "BigSur").mkdir(parents=True)
+        (self.paths.backgrounds_dir / "BigSur" / "beach.jpg").write_bytes(b"jpg")
+        (self.paths.backgrounds_dir / "BigSur" / "readme.txt").write_text("ignore")
+        # Extension
+        ext = self.paths.extensions_dir / "dock@example.com"
+        ext.mkdir(parents=True)
+        (ext / "metadata.json").write_text(json.dumps({"uuid": "dock@example.com", "name": "Dock", "description": "Barre"}))
+        # Entrée gérée par l'application
+        self.manifest.add(
+            installer.InstalledEntry(
+                id=11,
+                name="Papirus",
+                kind="icons",
+                paths=[str(icons)],
+                installed_at="2026-12-22T12:00:00+00:00",
+            )
+        )
+
+    def test_scan_detects_existing_items(self) -> None:
+        from fedora_theme_studio.scanner import scan_installed
+
+        items = scan_installed(self.paths, self.manifest)
+        by_kind: dict[str, list] = {}
+        for item in items:
+            by_kind.setdefault(item.kind, []).append(item)
+        self.assertEqual(sorted(it.name for it in by_kind["gtk"]), ["Orchis", "WhiteSur-Dark"])
+        self.assertEqual([it.name for it in by_kind["shell"]], ["WhiteSur-Dark"])
+        self.assertTrue(by_kind["shell"][0].preview.endswith("thumbnail.png"))
+        self.assertEqual([it.name for it in by_kind["icons"]], ["Papirus"])
+        self.assertTrue(by_kind["icons"][0].managed)
+        self.assertEqual(by_kind["icons"][0].entry_id, 11)
+        self.assertEqual([it.name for it in by_kind["cursors"]], ["WhiteSur-cursors"])
+        self.assertEqual([it.path.split("/")[-1] for it in by_kind["wallpapers"]], ["beach.jpg"])
+        self.assertEqual([it.uuid for it in by_kind["extensions"]], ["dock@example.com"])
+        self.assertFalse(by_kind["gtk"][0].managed)
+
+    def test_remove_unmanaged(self) -> None:
+        from fedora_theme_studio.scanner import remove_unmanaged
+
+        target = self.paths.themes_dir / "WhiteSur-Dark"
+        remove_unmanaged(str(target), self.paths)
+        self.assertFalse(target.exists())
+        with self.assertRaises(ValueError):
+            remove_unmanaged(str(self.base / "share"), self.paths)
+        with self.assertRaises(ValueError):
+            remove_unmanaged(str(self.paths.themes_dir), self.paths)
+
+
+class SystemConfigTests(unittest.TestCase):
+    class Result:
+        def __init__(self, code: int = 0, out: str = "", err: str = ""):
+            self.returncode = code
+            self.stdout = out
+            self.stderr = err
+
+    def _runner(self, responses: dict[str, "SystemConfigTests.Result"] | None = None):
+        calls: list[list[str]] = []
+        responses = responses or {}
+
+        def runner(cmd, **kwargs):
+            calls.append(list(cmd))
+            key = " ".join(cmd[:3])
+            return responses.get(key, self.Result())
+
+        return runner, calls
+
+    def test_variant_and_color_scheme(self) -> None:
+        from fedora_theme_studio import system_config
+
+        self.assertEqual(system_config.variant_string("WhiteSur-Dark"), "'WhiteSur-Dark'")
+        self.assertEqual(system_config.variant_string("a'b"), "'a\\'b'")
+        self.assertEqual(system_config.color_scheme_for("WhiteSur-Dark"), "prefer-dark")
+        self.assertEqual(system_config.color_scheme_for("Adwaita"), "default")
+        self.assertEqual(system_config.color_scheme_for("Nordic Night"), "prefer-dark")
+        self.assertEqual(
+            system_config.gtk_theme_command("Orchis"),
+            ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "'Orchis'"],
+        )
+
+    def test_read_current(self) -> None:
+        from fedora_theme_studio import system_config
+
+        responses = {
+            "gsettings get org.gnome.desktop.interface": self.Result(out="'WhiteSur-Dark'\n"),
+            "gsettings get org.gnome.shell.extensions.user-theme": self.Result(out="'Flat-Remix'\n"),
+            "gnome-extensions list": self.Result(out="dock@example.com\nother@example.com\n"),
+        }
+        runner, _calls = self._runner(responses)
+        # Distinguer les clés par la commande complète
+        def runner2(cmd, **kwargs):
+            if cmd[:3] == ["gsettings", "get", "org.gnome.desktop.interface"]:
+                return {
+                    "gtk-theme": self.Result(out="'WhiteSur-Dark'\n"),
+                    "icon-theme": self.Result(out="'Papirus'\n"),
+                    "cursor-theme": self.Result(out="'WhiteSur-cursors'\n"),
+                }[cmd[3]]
+            if cmd[:3] == ["gsettings", "get", "org.gnome.shell.extensions.user-theme"]:
+                return self.Result(out="'Flat-Remix'\n")
+            if cmd[:3] == ["gsettings", "get", "org.gnome.desktop.background"]:
+                return self.Result(out="'file:///home/ps5/beach.jpg'\n")
+            if cmd[:2] == ["gnome-extensions", "list"]:
+                return self.Result(out="dock@example.com\n")
+            return self.Result(1, err="missing")
+        current = system_config.read_current(runner2)
+        self.assertEqual(current.gtk, "WhiteSur-Dark")
+        self.assertEqual(current.shell, "Flat-Remix")
+        self.assertEqual(current.icons, "Papirus")
+        self.assertEqual(current.cursors, "WhiteSur-cursors")
+        self.assertEqual(current.wallpaper, "file:///home/ps5/beach.jpg")
+        self.assertEqual(current.enabled_extensions, {"dock@example.com"})
+        self.assertEqual(system_config.preview_uri("file:///home/ps5/beach.jpg"), "/home/ps5/beach.jpg")
+
+    def test_apply_commands(self) -> None:
+        from fedora_theme_studio import system_config
+
+        runner, calls = self._runner()
+        self.assertTrue(system_config.apply_gtk_theme("WhiteSur-Dark", runner).ok)
+        self.assertEqual(calls[0], ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", "'WhiteSur-Dark'"])
+        self.assertEqual(calls[1], ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "'prefer-dark'"])
+
+        calls.clear()
+        self.assertTrue(system_config.apply_icon_theme("Papirus", runner).ok)
+        self.assertEqual(calls[0][-2:], ["icon-theme", "'Papirus'"])
+
+        calls.clear()
+        self.assertTrue(system_config.apply_cursor_theme("WhiteSur-cursors", runner).ok)
+        self.assertEqual(calls[0][-2:], ["cursor-theme", "'WhiteSur-cursors'"])
+
+        calls.clear()
+        self.assertTrue(system_config.apply_shell_theme("Flat-Remix", runner).ok)
+        self.assertEqual(calls[0], ["gnome-extensions", "enable", system_config.USER_THEME_EXTENSION])
+        self.assertEqual(calls[1][-2:], ["name", "'Flat-Remix'"])
+
+        calls.clear()
+        self.assertTrue(system_config.apply_wallpaper("/home/ps5/beach.jpg", runner).ok)
+        self.assertEqual(calls[0][-2:], ["picture-uri", "'file:///home/ps5/beach.jpg'"])
+        self.assertEqual(calls[1][-2:], ["picture-uri-dark", "'file:///home/ps5/beach.jpg'"])
+
+        calls.clear()
+        self.assertTrue(system_config.set_extension_enabled("dock@example.com", True, runner).ok)
+        self.assertEqual(calls[0], ["gnome-extensions", "enable", "dock@example.com"])
+
+    def test_apply_failure_reported(self) -> None:
+        from fedora_theme_studio import system_config
+
+        def failing(cmd, **kwargs):
+            return self.Result(1, err="No such schema org.gnome.shell.extensions.user-theme")
+
+        result = system_config.apply_shell_theme("Flat-Remix", failing)
+        self.assertFalse(result.ok)
+        self.assertIn("User Themes", result.message)
+
+    def test_apply_setting_dispatch(self) -> None:
+        from fedora_theme_studio import system_config
+
+        runner, calls = self._runner()
+        self.assertTrue(system_config.apply_setting("gtk", "Orchis", runner).ok)
+        self.assertTrue(system_config.apply_setting("icons", "Papirus", runner).ok)
+        self.assertTrue(system_config.apply_setting("cursors", "Adwaita", runner).ok)
+        self.assertFalse(system_config.apply_setting("inconnu", "x", runner).ok)
+        self.assertGreaterEqual(len(calls), 4)
+
+
 class ConfigTests(unittest.TestCase):
     def test_helpers(self) -> None:
         self.assertEqual(detect_kind({"typeid": 134}, "gtk"), "shell")
