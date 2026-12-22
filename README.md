@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Version 0.1.4</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
+  <strong>Version 0.1.5</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
 </p>
 
 Application de bureau qui télécharge et installe depuis [gnome-look.org](https://www.gnome-look.org) et [extensions.gnome.org](https://extensions.gnome.org)
@@ -40,7 +40,7 @@ Le script :
 1. vérifie les composants Fedora nécessaires et **les installe automatiquement** avec
    `sudo dnf install -y python3-gobject gtk4 libadwaita vte291-gtk4` (mot de passe demandé via
    `pkexec` en session graphique, sinon `sudo`) ;
-2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.4.zip`,
+2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.5.zip`,
    code + données, sans documentation ni dépôt complet), ou clone le dépôt en dernier recours ;
 3. installe l'application dans `~/.local/share/fedora-theme-studio/app`, le lanceur
    `~/.local/bin/fedora-theme-studio`, l'entrée de menu, l'icône d'éditeur de thème et le fichier appstream.
@@ -77,7 +77,8 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
 ## Fonctionnalités
 
 - **Parcourir gnome-look.org et extensions.gnome.org** : catégories (dont une catégorie « Extensions GNOME (extensions.gnome.org) »), recherche, tri (popularité, récents, mieux notés, A → Z), pagination.
-- **Plusieurs fichiers par élément** : quand un thème propose plusieurs archives (variantes de couleurs, versions…), la fiche affiche une liste déroulante pour choisir le fichier à installer.
+- **Fiche claire à onglets** : onglets **Description** (texte dans un encadré) et **Téléchargement**, et visionneuse d'images (clic sur la photo : zoom, réduction, défilement et navigation entre images).
+- **Plusieurs fichiers par élément** : quand un thème propose plusieurs archives (variantes de couleurs, versions…), l'onglet Téléchargement affiche une liste déroulante pour choisir le fichier à installer.
 - **Aperçu visuel** : vignettes dans la grille et galerie d'aperçus dans la fiche de chaque élément.
 - **Installation automatique** : chaque type va dans le bon dossier GNOME (voir tableau plus bas).
 - **Barre de progression** : téléchargement, extraction et copie sont suivis en direct pour chaque installation.

@@ -243,17 +243,37 @@ class ItemView(Adw.Bin):
         body.append(self.meta_label)
 
         summary = item_summary(item)
-        if summary:
-            body.append(make_label(summary, wrap=True, selectable=True))
+        self._summary_text = summary
 
-        # Description complète (remplie après chargement des détails)
-        body.append(make_label("Description", css=("heading",)))
+        # Onglets Description / Téléchargement
+        self.tab_stack = Adw.ViewStack()
+        try:
+            self.tab_stack.set_hhomogeneous(False)
+            self.tab_stack.set_vhomogeneous(False)
+        except AttributeError:
+            pass
+
+        # -- onglet Description ------------------------------------------------
+        desc_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.summary_label = make_label(summary, wrap=True, selectable=True, css=("summary-text",))
+        self.summary_label.set_visible(bool(summary))
+        desc_page.append(self.summary_label)
+        self.desc_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.desc_card.add_css_class("detail-card")
         self.desc_label = make_label(html_to_text(str(item.get("description") or "")), wrap=True, selectable=True)
-        body.append(self.desc_label)
+        self.desc_label.add_css_class("description-text")
+        self.desc_card.append(self.desc_label)
+        self.desc_empty = make_label("Aucune description fournie pour cet élément.", css=("dim-label",), wrap=True)
+        self.desc_empty.set_visible(not bool(str(item.get("description") or "").strip()))
+        self.desc_card.append(self.desc_empty)
+        desc_page.append(self.desc_card)
+        self.tab_stack.add_titled_with_icon(desc_page, "description", "Description", "text-x-generic-symbolic")
 
-        # Choix du fichier à télécharger (plusieurs variantes possibles sur gnome-look.org)
-        self.downloads_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.downloads_box.append(make_label("Fichier à télécharger", css=("heading",)))
+        # -- onglet Téléchargement ---------------------------------------------
+        download_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.downloads_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.downloads_box.add_css_class("detail-card")
+        self.downloads_box.append(make_label("Choisir un fichier", css=("heading",)))
         self.downloads_hint = make_label(
             "Ce thème propose plusieurs fichiers : choisissez la variante à installer.", css=("dim-label", "caption"), wrap=True
         )
@@ -264,7 +284,24 @@ class ItemView(Adw.Bin):
         self.downloads_detail = make_label("", css=("dim-label", "caption"), wrap=True)
         self.downloads_box.append(self.downloads_detail)
         self.downloads_box.set_visible(False)
-        body.append(self.downloads_box)
+        download_page.append(self.downloads_box)
+        self.downloads_empty = make_label(
+            "Aucun fichier à télécharger pour cet élément (fichiers payants ou non fournis par le site).",
+            css=("dim-label",),
+            wrap=True,
+        )
+        download_page.append(self.downloads_empty)
+        self.tab_stack.add_titled_with_icon(download_page, "download", "Téléchargement", "folder-download-symbolic")
+
+        switcher = Adw.ViewSwitcher()
+        switcher.set_stack(self.tab_stack)
+        switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
+        switcher.set_halign(Gtk.Align.CENTER)
+        switcher.add_css_class("item-tabs")
+        tabs_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        tabs_box.append(switcher)
+        tabs_box.append(self.tab_stack)
+        body.append(tabs_box)
 
         # Barre de progression
         self.progress_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -337,6 +374,7 @@ class ItemView(Adw.Bin):
         self._downloads = downloads
         if not downloads:
             self.downloads_box.set_visible(False)
+            self.downloads_empty.set_visible(True)
             return
         labels = []
         for dl in downloads:
@@ -355,6 +393,7 @@ class ItemView(Adw.Bin):
                 default_index = index
                 break
         self.downloads_box.set_visible(True)
+        self.downloads_empty.set_visible(False)
         self.downloads_hint.set_visible(len(downloads) > 1)
         self.downloads_dropdown.set_model(Gtk.StringList.new(labels))
         self.downloads_dropdown.set_selected(default_index)
@@ -432,7 +471,13 @@ class ItemView(Adw.Bin):
             return
         self.full_item = full
         self.item = {**self.item, **full}
-        self.desc_label.set_text(html_to_text(str(full.get("description") or "")))
+        description = html_to_text(str(full.get("description") or ""))
+        self.desc_label.set_text(description)
+        self.desc_empty.set_visible(not bool(description.strip()))
+        summary = item_summary(self.item)
+        if summary:
+            self.summary_label.set_text(summary)
+            self.summary_label.set_visible(True)
         self.meta_label.set_text(self._meta_text(self.item))
         self._populate_downloads()
         if full.get("name"):

@@ -14,7 +14,8 @@ from typing import Any, Callable
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..config import AppPaths  # noqa: E402
 
@@ -203,22 +204,272 @@ class RemotePicture(Gtk.Picture):
             set_picture_file(self, path)
 
 
+class ImageViewer(Adw.Dialog):
+    """Visionneuse plein écran : zoomer, réduire et faire défiler l'image."""
+
+    def __init__(self, paths: AppPaths, urls: list[str], index: int = 0) -> None:
+        super().__init__()
+        self._paths = paths
+        self._urls = [u for u in urls if u]
+        self._index = max(0, min(index, len(self._urls) - 1)) if self._urls else 0
+        self._alive = True
+        self._texture: Gdk.Texture | None = None
+        self._zoom = 1.0
+        self._fit_mode = True
+        self.set_content_width(1100)
+        self.set_content_height(760)
+        self.set_title("Aperçu")
+        self.connect("closed", self._on_closed)
+
+        toolbar = Adw.ToolbarView()
+        toolbar.add_css_class("viewer-toolbar")
+        header = Adw.HeaderBar()
+        header.set_show_title(True)
+
+        self.title = Adw.WindowTitle(title="Aperçu", subtitle="")
+        header.set_title_widget(self.title)
+        toolbar.add_top_bar(header)
+
+        zoom_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        zoom_box.set_valign(Gtk.Align.CENTER)
+        self.zoom_out_button = Gtk.Button.new_from_icon_name("zoom-out-symbolic")
+        self.zoom_out_button.set_tooltip_text("Réduire (Ctrl - molette ou −)")
+        self.zoom_out_button.add_css_class("flat")
+        self.zoom_out_button.connect("clicked", lambda *_: self._step_zoom(1 / 1.25))
+        self.zoom_label = Gtk.Button(label="100 %")
+        self.zoom_label.set_tooltip_text("Ajuster à la fenêtre (0)")
+        self.zoom_label.add_css_class("flat")
+        self.zoom_label.connect("clicked", lambda *_: self.fit_image())
+        self.zoom_in_button = Gtk.Button.new_from_icon_name("zoom-in-symbolic")
+        self.zoom_in_button.set_tooltip_text("Agrandir (Ctrl + molette ou +)")
+        self.zoom_in_button.add_css_class("flat")
+        self.zoom_in_button.connect("clicked", lambda *_: self._step_zoom(1.25))
+        zoom_box.append(self.zoom_out_button)
+        zoom_box.append(self.zoom_label)
+        zoom_box.append(self.zoom_in_button)
+        header.pack_end(zoom_box)
+
+        self.prev_button = Gtk.Button.new_from_icon_name("go-previous-symbolic")
+        self.prev_button.set_tooltip_text("Image précédente")
+        self.prev_button.add_css_class("flat")
+        self.prev_button.connect("clicked", lambda *_: self._navigate(-1))
+        self.next_button = Gtk.Button.new_from_icon_name("go-next-symbolic")
+        self.next_button.set_tooltip_text("Image suivante")
+        self.next_button.add_css_class("flat")
+        self.next_button.connect("clicked", lambda *_: self._navigate(1))
+        header.pack_start(self.prev_button)
+        header.pack_start(self.next_button)
+
+        self.scroller = Gtk.ScrolledWindow()
+        self.scroller.add_css_class("viewer-scroller")
+        self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.scroller.set_vexpand(True)
+        self.scroller.set_hexpand(True)
+        self.scroller.set_kinetic_scrolling(True)
+
+        center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        center.set_halign(Gtk.Align.CENTER)
+        center.set_valign(Gtk.Align.CENTER)
+        self.picture = Gtk.Picture()
+        self.picture.set_can_shrink(False)
+        self.picture.set_content_fit(Gtk.ContentFit.FILL)
+        self.picture.add_css_class("viewer-picture")
+        center.append(self.picture)
+        self.scroller.set_child(center)
+        self.center_box = center
+        toolbar.set_content(self.scroller)
+        self.set_child(toolbar)
+
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-update", self._on_drag)
+        self.picture.add_controller(drag)
+
+        scroll = Gtk.EventControllerScroll()
+        scroll.set_flags(Gtk.EventControllerScrollFlags.BOTH_AXES)
+        scroll.connect("scroll", self._on_scroll)
+        self.scroller.add_controller(scroll)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key)
+        self.add_controller(keys)
+
+        self.scroller.connect("notify::width", lambda *_: self._on_viewport_resized())
+        self.scroller.connect("notify::height", lambda *_: self._on_viewport_resized())
+
+        if self._urls:
+            self._load(self._index)
+        else:
+            self.title.set_subtitle("Aucun aperçu disponible")
+
+    def _on_closed(self, *_args) -> None:
+        self._alive = False
+
+    def _viewport_size(self) -> tuple[int, int]:
+        width = self.scroller.get_width()
+        height = self.scroller.get_height()
+        if width <= 1 or height <= 1:
+            return (960, 600)
+        return (max(100, width - 24), max(100, height - 24))
+
+    def _load(self, index: int) -> None:
+        if not self._urls:
+            return
+        self._index = max(0, min(index, len(self._urls) - 1))
+        self._update_nav()
+        self.title.set_title(f"Aperçu {self._index + 1} / {len(self._urls)}")
+        url = self._urls[self._index]
+        self.title.set_subtitle("Chargement de l'image…")
+        local = cached_preview(self._paths, url)
+        if local is not None:
+            self._apply_texture(str(local))
+            return
+        fetch_preview(self._paths, url, self._on_fetched)
+
+    def _on_fetched(self, path: str | None) -> None:
+        if not self._alive:
+            return
+        if path:
+            self._apply_texture(path)
+        else:
+            self.title.set_subtitle("Impossible de charger l'image")
+
+    def _apply_texture(self, path: str) -> None:
+        try:
+            texture = Gdk.Texture.new_from_filename(path)
+        except GLib.Error:
+            self.title.set_subtitle("Image illisible")
+            return
+        self._texture = texture
+        self.picture.set_paintable(texture)
+        self.title.set_subtitle("Ctrl + molette ou boutons + / − pour zoomer · glisser pour déplacer")
+        self._fit_mode = True
+        self.fit_image()
+
+    def _update_nav(self) -> None:
+        multiple = len(self._urls) > 1
+        self.prev_button.set_visible(multiple)
+        self.next_button.set_visible(multiple)
+        self.prev_button.set_sensitive(multiple and self._index > 0)
+        self.next_button.set_sensitive(multiple and self._index < len(self._urls) - 1)
+
+    def _navigate(self, delta: int) -> None:
+        new_index = self._index + delta
+        if 0 <= new_index < len(self._urls):
+            self._load(new_index)
+
+    def _fit_scale(self) -> float:
+        if self._texture is None:
+            return 1.0
+        vw, vh = self._viewport_size()
+        return min(vw / max(1, self._texture.get_width()), vh / max(1, self._texture.get_height()), 1.0)
+
+    def fit_image(self, *_args) -> None:
+        if self._texture is None:
+            return
+        self._fit_mode = True
+        self._set_zoom(self._fit_scale())
+        self._scroll_to(0.5, 0.5)
+
+    def _step_zoom(self, factor: float) -> None:
+        if self._texture is None:
+            return
+        self._fit_mode = False
+        self._set_zoom(self._zoom * factor)
+
+    def _set_zoom(self, zoom: float) -> None:
+        if self._texture is None:
+            return
+        self._zoom = max(0.05, min(8.0, zoom))
+        w = max(1, int(round(self._texture.get_width() * self._zoom)))
+        h = max(1, int(round(self._texture.get_height() * self._zoom)))
+        self.picture.set_size_request(w, h)
+        self.zoom_label.set_label(f"{int(round(self._zoom * 100))} %")
+        self.zoom_out_button.set_sensitive(self._zoom > 0.06)
+        self.zoom_in_button.set_sensitive(self._zoom < 7.9)
+
+    def _on_viewport_resized(self) -> None:
+        if self._fit_mode and self._texture is not None:
+            self._set_zoom(self._fit_scale())
+
+    def _scroll_to(self, fx: float, fy: float) -> None:
+        for adj, frac in ((self.scroller.get_hadjustment(), fx), (self.scroller.get_vadjustment(), fy)):
+            if adj is None:
+                continue
+            target = frac * max(0.0, adj.get_upper() - adj.get_page_size())
+            adj.set_value(target)
+
+    def _on_scroll(self, _controller, _dx: float, dy: float) -> bool:
+        state = Gtk.EventController.get_current_event_state(_controller)
+        if state & Gdk.ModifierType.CONTROL_MASK:
+            if dy != 0:
+                self._step_zoom(1.15 if dy < 0 else 1 / 1.15)
+            return True
+        return False
+
+    def _on_drag(self, _gesture, offset_x: float, offset_y: float) -> None:
+        hadj = self.scroller.get_hadjustment()
+        vadj = self.scroller.get_vadjustment()
+        if hadj is not None and hadj.get_upper() > hadj.get_page_size():
+            hadj.set_value(hadj.get_value() - offset_x)
+        if vadj is not None and vadj.get_upper() > vadj.get_page_size():
+            vadj.set_value(vadj.get_value() - offset_y)
+        if hadj is not None or vadj is not None:
+            _gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+
+    def _on_key(self, _controller, keyval: int, _keycode: int, state: int) -> bool:
+        key = Gdk.keyval_name(keyval) or ""
+        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        if key in {"plus", "equal", "KP_Add"}:
+            self._step_zoom(1.25)
+            return True
+        if key in {"minus", "underscore", "KP_Subtract"}:
+            self._step_zoom(1 / 1.25)
+            return True
+        if key in {"0", "KP_0"}:
+            self.fit_image()
+            return True
+        if key in {"Left", "KP_Left", "Page_Up"} and (ctrl or key in {"Left", "KP_Left"}):
+            self._navigate(-1)
+            return True
+        if key in {"Right", "KP_Right", "Page_Down"} and (ctrl or key in {"Right", "KP_Right"}):
+            self._navigate(1)
+            return True
+        return False
+
+
 class PreviewGallery(Gtk.Box):
-    """Aperçu principal + vignettes cliquables."""
+    """Aperçu principal + vignettes cliquables (clic sur la photo pour l'agrandir)."""
 
     def __init__(self, paths: AppPaths, urls: list[str]) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self._paths = paths
         self._urls = urls
+        self._index = 0
         self._alive = True
+        self._viewer: ImageViewer | None = None
         self.connect("destroy", lambda *_: setattr(self, "_alive", False))
 
+        overlay = Gtk.Overlay()
         self.main = Gtk.Picture()
         self.main.set_content_fit(Gtk.ContentFit.CONTAIN)
         self.main.set_can_shrink(True)
         self.main.set_size_request(-1, 280)
         self.main.add_css_class("preview-main")
-        self.append(self.main)
+        self.main.add_css_class("zoomable")
+        if urls:
+            self.main.set_tooltip_text("Cliquer pour agrandir l'image")
+            click = Gtk.GestureClick()
+            click.connect("released", self._on_main_clicked)
+            self.main.add_controller(click)
+        overlay.set_child(self.main)
+        self.zoom_badge = Gtk.Image.new_from_icon_name("zoom-in-symbolic")
+        self.zoom_badge.add_css_class("zoom-badge")
+        self.zoom_badge.set_halign(Gtk.Align.END)
+        self.zoom_badge.set_valign(Gtk.Align.END)
+        self.zoom_badge.set_can_target(False)
+        self.zoom_badge.set_visible(bool(urls))
+        overlay.add_overlay(self.zoom_badge)
+        self.append(overlay)
 
         if len(urls) > 1:
             thumbs = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -248,12 +499,24 @@ class PreviewGallery(Gtk.Box):
             self.main.set_alternative_text("Aucun aperçu disponible")
             self.append(placeholder)
 
+    def _on_main_clicked(self, _gesture, _n_press, _x, _y) -> None:
+        if not self._urls:
+            return
+        parent = self.get_root()
+        viewer = ImageViewer(self._paths, self._urls, self._index)
+        self._viewer = viewer
+        if isinstance(parent, Gtk.Window):
+            viewer.present(parent)
+        elif parent is not None:
+            viewer.present(parent)
+
     def _on_thumb(self, _button, index: int) -> None:
         self._show(index)
 
     def _show(self, index: int) -> None:
         if not self._urls or index >= len(self._urls):
             return
+        self._index = index
         url = self._urls[index]
         local = cached_preview(self._paths, url)
         if local is not None:

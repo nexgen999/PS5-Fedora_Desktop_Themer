@@ -161,3 +161,49 @@
   padding: 2px 9px;
   font-weight: 600;
 }
+
+
+.item-tabs {
+  background-color: alpha(currentColor, 0.05);
+  border-radius: 999px;
+  padding: 3px;
+}
+
+.item-tabs button {
+  border-radius: 999px;
+}
+
+.detail-card {
+  background-color: @card_bg_color;
+  border-radius: 14px;
+  padding: 16px;
+  border: 1px solid alpha(currentColor, 0.08);
+}
+
+.summary-text {
+  font-weight: 600;
+  font-size: 1.05em;
+  padding: 0 4px;
+}
+
+.description-text {
+  font-size: 0.98em;
+  line-height: 1.35;
+}
+
+.zoom-badge {
+  background-color: alpha(black, 0.6);
+  color: white;
+  padding: 6px;
+  margin: 10px;
+  border-radius: 999px;
+}
+
+.viewer-scroller {
+  background-color: @window_bg_color;
+}
+
+.viewer-picture {
+  border-radius: 6px;
+  box-shadow: 0 6px 24px alpha(black, 0.35);
+}

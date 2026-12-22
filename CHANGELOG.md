@@ -3,6 +3,13 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.5] - 2026-12-22
+
+### Ajouté
+- Fiche d'un élément réorganisée avec deux **onglets** : **Description** (résumé et texte dans un encadré) et **Téléchargement** (choix du fichier dans un encadré).
+- **Visionneuse d'aperçu** : un clic sur la photo principale de la fiche l'ouvre en grand. On peut zoomer et réduire (boutons + / −, Ctrl + molette, touches + / −), ajuster à la fenêtre (bouton du pourcentage ou touche 0), faire défiler et déplacer l'image (glisser, barres de défilement, molette), et passer d'une image à l'autre (boutons précédent/suivant ou flèches du clavier).
+- Repère de zoom sur la photo principale de la fiche.
+
 ## [0.1.4] - 2026-12-22
 
 ### Ajouté

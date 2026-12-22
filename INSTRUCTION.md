@@ -1,4 +1,4 @@
-# Guide d'utilisation — Fedora Theme Studio 0.1.4
+# Guide d'utilisation — Fedora Theme Studio 0.1.5
 
 Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
 
@@ -99,8 +99,13 @@ L'entrée **Paramètres** de la barre latérale (ou menu ☰ → Paramètres, ra
   « Polices par défaut » remet les polices GNOME d'origine.
 
 La fiche détaillée d'un élément (page « Parcourir ») s'ouvre en pleine page dans la fenêtre avec un bouton **Retour**,
-ou en popup si vous avez choisi ce mode. Si l'élément propose plusieurs fichiers (par exemple Tela-icon-theme), une liste
-« Fichier à télécharger » permet de choisir la variante avant d'installer.
+ou en popup si vous avez choisi ce mode. Sous l'aperçu, deux onglets regroupent la **Description** (dans un encadré) et le
+**Téléchargement**. Si l'élément propose plusieurs fichiers (par exemple Tela-icon-theme), l'onglet Téléchargement affiche une liste
+« Choisir un fichier » pour choisir la variante avant d'installer.
+
+Un clic sur la photo principale ouvre la visionneuse : boutons + / − ou Ctrl + molette pour zoomer et réduire, bouton du
+pourcentage (ou touche 0) pour ajuster à la fenêtre, glisser ou barres de défilement pour se déplacer, flèches ou boutons
+précédent/suivant pour changer d'image, Échap pour fermer.
 
 La catégorie **Extensions GNOME (extensions.gnome.org)** interroge le site officiel extensions.gnome.org et installe la version
 compatible avec votre version de GNOME Shell.
