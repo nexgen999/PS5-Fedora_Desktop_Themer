@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Lanceur de Fedora Theme Studio.
+set -euo pipefail
+
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+APP_ROOT="${FTS_APP_ROOT:-$(cd "$(dirname "$SELF")/.." && pwd)}"
+
+export FTS_APP_ROOT="$APP_ROOT"
+export PYTHONPATH="$APP_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+
+cd "$APP_ROOT"
+exec python3 -m fedora_theme_studio "$@"

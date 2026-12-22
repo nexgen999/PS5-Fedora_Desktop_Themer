@@ -1,0 +1,120 @@
+# Guide d'utilisation — Fedora Theme Studio 0.1.0
+
+Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
+
+## 1. Installer les dépendances (automatique)
+
+L'installateur s'en charge seul sur Fedora : il détecte les composants manquants et lance
+`sudo dnf install -y python3-gobject gtk4 libadwaita vte291-gtk4` (via `pkexec` en session graphique).
+L'application refait cette vérification à chaque démarrage et relance automatiquement après l'installation.
+
+Pour les installer manuellement :
+
+```bash
+sudo dnf install python3-gobject gtk4 libadwaita vte291-gtk4
+```
+
+- `python3-gobject` : liaison Python pour GTK.
+- `gtk4` : boîte à outils graphique.
+- `libadwaita` : widgets GNOME modernes (version 1.5 ou plus récente requise).
+- `vte291-gtk4` : terminal VTE (optionnel ; un terminal de secours est utilisé s'il est absent).
+
+## 2. Installer l'application
+
+### Option A — une seule ligne (recommandé)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/nexgen999/PS5-Fedora_Desktop_Themer/main/install.sh | bash
+```
+
+### Option B — depuis le dépôt
+
+```bash
+git clone https://github.com/nexgen999/PS5-Fedora_Desktop_Themer.git
+cd PS5-Fedora_Desktop_Themer
+./install.sh
+```
+
+L'application est copiée dans `~/.local/share/fedora-theme-studio/app`. Le lanceur est créé dans
+`~/.local/bin/fedora-theme-studio` et une entrée « Fedora Theme Studio » apparaît dans le menu des applications.
+
+Options : `./install.sh --skip-deps` (ne pas installer les paquets Fedora) et
+`./install.sh --uninstall` (retire l'application sans toucher aux thèmes installés).
+
+## 3. Parcourir et installer un élément
+
+1. Ouvrez l'onglet **Parcourir**.
+2. Choisissez une catégorie dans la liste déroulante :
+   - **Thèmes GTK** : thèmes GTK 3 et GTK 4.
+   - **Thèmes GNOME Shell** : barre supérieure et aperçu des activités.
+   - **Icônes** : jeux d'icônes complets.
+   - **Curseurs de souris** : curseurs X11.
+   - **Fonds d'écran** : images de fond.
+   - **Extensions GNOME** : extensions GNOME Shell.
+3. Optionnel : tapez un texte dans la barre de recherche et choisissez le tri (popularité, récents, mieux notés, A → Z).
+4. Cliquez sur une carte pour ouvrir la fiche : aperçus visuels (vignettes cliquables), description, auteur, taille, téléchargements.
+5. Cliquez sur **Installer**. La barre de progression suit le téléchargement, l'extraction et la copie dans le bon dossier.
+6. Une fois terminé, la fiche indique le chemin installé. Le badge « Installé » apparaît sur la carte.
+
+## 4. Désinstaller un élément
+
+- Depuis la fiche d'un élément installé : bouton **Désinstaller** (confirmation demandée).
+- Depuis l'onglet **Installés** : bouton corbeille à droite de chaque ligne (confirmation demandée).
+
+Seuls les fichiers enregistrés par l'application sont supprimés. Le manifeste se trouve dans
+`~/.config/fedora-theme-studio/installed.json`.
+
+## 5. Terminal intégré
+
+L'onglet **Terminal** contient :
+
+- le **journal des opérations** : téléchargements, installations, désinstallations, erreurs, mises à jour ;
+- un **shell interactif** dans votre dossier personnel (VTE), ou un terminal de secours si VTE n'est pas installé.
+
+Le bouton **Effacer le journal** vide uniquement le journal, pas le terminal.
+
+## 6. Mises à jour automatiques
+
+Par défaut, l'application :
+
+1. vérifie au démarrage (et toutes les 6 heures) la dernière release GitHub ;
+2. télécharge uniquement l'archive minimale `fedora-theme-studio-<version>.zip` (code de l'application + données, sans documentation ni dépôt complet) ;
+3. remplace atomiquement son dossier installé ;
+4. redémarre automatiquement sur la nouvelle version.
+
+Le bandeau en haut de la fenêtre affiche la progression. En cas d'échec, il propose **Réessayer**.
+
+Dans le menu **☰** :
+
+- **Rechercher des mises à jour** : vérification manuelle (Ctrl+U).
+- **Mises à jour automatiques** : case à cocher pour activer/désactiver le téléchargement automatique.
+- **Redémarrer automatiquement** : case à cocher pour relancer l'application après une mise à jour.
+- **Journal des modifications** : affiche `CHANGELOG.md` (F1).
+- **À propos** : version, liens, licence.
+
+## 7. Publier une nouvelle version (mainteneur)
+
+1. Modifiez `src/fedora_theme_studio/__init__.py` (`__version__`) et complétez `CHANGELOG.md`.
+2. Commit et push sur `main`.
+3. Créez et poussez un tag :
+
+   ```bash
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+4. Le workflow GitHub Actions `.github/workflows/release.yml` construit l'archive minimale
+   `dist/fedora-theme-studio-0.2.0.zip` et crée la release GitHub avec cette pièce jointe.
+5. Les applications installées détectent la release et se mettent à jour seules.
+
+## 8. Dépannage
+
+- **« GTK 4 / Libadwaita manquant »** : l'application tente `dnf install -y` automatiquement. En cas d'échec, installez `python3-gobject gtk4 libadwaita` manuellement puis relancez.
+- **Aucune mise à jour détectée** : vérifiez que la release GitHub contient bien
+  `fedora-theme-studio-<version>.zip` (pas seulement « Source code »).
+- **Limite de l'API gnome-look.org** : patientez quelques minutes (trop de requêtes depuis la même adresse).
+- **Le thème GNOME Shell n'apparaît pas** : activez l'extension *User Themes* dans GNOME.
+- **Extension non détectée** : déconnectez-vous puis reconnectez-vous.
+- **Thème GTK 4 non appliqué aux applications Libadwaita** : GNOME 42+ gère le thème sombre/clair ;
+  certains thèmes GTK 4 nécessitent `gsettings set org.gnome.desktop.interface gtk-theme '<nom>'`
+  ou une copie dans `~/.config/gtk-4.0/`.

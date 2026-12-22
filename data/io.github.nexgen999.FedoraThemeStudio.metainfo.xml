@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.nexgen999.FedoraThemeStudio</id>
+  <name>Fedora Theme Studio</name>
+  <summary>Installer des thèmes pour GNOME depuis gnome-look.org</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Fedora Theme Studio parcourt gnome-look.org et installe dans les bons dossiers GNOME
+      les thèmes GTK, thèmes GNOME Shell, jeux d'icônes, curseurs de souris, fonds d'écran
+      et extensions. L'application propose des aperçus visuels, un terminal intégré,
+      une barre de progression pour chaque installation, la désinstallation de chaque
+      élément et des mises à jour automatiques depuis GitHub.
+    </p>
+    <p>Interface GTK 4 et Libadwaita, pensée pour Fedora et GNOME.</p>
+  </description>
+  <launchable type="desktop-id">io.github.nexgen999.FedoraThemeStudio.desktop</launchable>
+  <url type="homepage">https://github.com/nexgen999/PS5-Fedora_Desktop_Themer</url>
+  <url type="bugtracker">https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Parcourir les thèmes</caption>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-12-22">
+      <description>
+        <p>Version initiale : navigation gnome-look.org, installation par catégorie, aperçus, terminal, désinstallation, mises à jour automatiques et changelog.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+</component>

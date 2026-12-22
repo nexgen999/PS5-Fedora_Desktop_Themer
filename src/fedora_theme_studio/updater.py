@@ -1,0 +1,287 @@
+"""Mise à jour automatique depuis les releases GitHub (archive minimale)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from . import __version__
+from .config import APP_STATE_DIR_NAME, GITHUB_REPO, USER_AGENT
+
+Progress = Callable[[float, str], None]
+
+REQUIRED_MEMBERS = (
+    "src/fedora_theme_studio/__init__.py",
+    "src/fedora_theme_studio/__main__.py",
+    "bin/fedora-theme-studio",
+)
+
+
+class UpdateError(RuntimeError):
+    """Erreur pendant la recherche ou l'installation d'une mise à jour."""
+
+
+@dataclass(frozen=True)
+class ReleaseInfo:
+    version: str
+    tag: str
+    name: str
+    notes: str
+    page_url: str
+    asset_url: str
+    asset_name: str
+    asset_size: int
+
+
+def parse_version(value: str) -> tuple[int, ...]:
+    """Convertit 'v1.2.3' ou '1.2.3-beta' en tuple comparable."""
+    match = re.search(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(value or ""))
+    if not match:
+        return (0,)
+    parts = [int(p) if p is not None else 0 for p in match.groups()]
+    return tuple(parts)
+
+
+def is_newer(candidate: str, current: str = __version__) -> bool:
+    a, b = parse_version(candidate), parse_version(current)
+    length = max(len(a), len(b))
+    a += (0,) * (length - len(a))
+    b += (0,) * (length - len(b))
+    return a > b
+
+
+def _asset_name(version: str) -> str:
+    return f"fedora-theme-studio-{version}.zip"
+
+
+def _github_headers() -> dict[str, str]:
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _find_release_asset(release: dict, version: str) -> dict | None:
+    assets = release.get("assets") or []
+    expected = _asset_name(version)
+    for asset in assets:
+        name = str(asset.get("name") or "")
+        if name == expected and asset.get("browser_download_url"):
+            return asset
+    # Sinon, première archive zip d'application (jamais les sources complètes).
+    for asset in assets:
+        name = str(asset.get("name") or "").lower()
+        if name.startswith("fedora-theme-studio") and name.endswith(".zip") and asset.get("browser_download_url"):
+            return asset
+    return None
+
+
+def fetch_latest_release(repo: str = GITHUB_REPO, timeout: float = 20.0) -> dict:
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
+    req = urllib.request.Request(url, headers=_github_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise UpdateError("Aucune release GitHub n'est publiée pour le moment.") from exc
+        if exc.code == 403:
+            raise UpdateError("Limite de l'API GitHub atteinte. Réessayez plus tard.") from exc
+        raise UpdateError(f"GitHub a répondu avec le code HTTP {exc.code}.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise UpdateError(f"Impossible de joindre GitHub : {exc}") from exc
+    except ValueError as exc:
+        raise UpdateError("Réponse GitHub illisible.") from exc
+    if not isinstance(payload, dict) or not payload.get("tag_name"):
+        raise UpdateError("Release GitHub invalide.")
+    return payload
+
+
+def check_for_update(
+    repo: str = GITHUB_REPO,
+    current: str = __version__,
+    timeout: float = 20.0,
+) -> ReleaseInfo | None:
+    """Retourne la release à installer si elle est plus récente que la version courante."""
+    release = fetch_latest_release(repo=repo, timeout=timeout)
+    tag = str(release.get("tag_name") or "")
+    version = tag.lstrip("vV")
+    if not is_newer(version, current):
+        return None
+    asset = _find_release_asset(release, version)
+    if asset is None:
+        raise UpdateError(
+            f"La version {version} est publiée, mais l'archive d'application "
+            f"{_asset_name(version)} est absente de la release GitHub."
+        )
+    return ReleaseInfo(
+        version=version,
+        tag=tag,
+        name=str(release.get("name") or tag),
+        notes=str(release.get("body") or ""),
+        page_url=str(release.get("html_url") or f"https://github.com/{repo}/releases/latest"),
+        asset_url=str(asset.get("browser_download_url") or ""),
+        asset_name=str(asset.get("name") or _asset_name(version)),
+        asset_size=int(asset.get("size") or 0),
+    )
+
+
+def download_update(release: ReleaseInfo, dest_dir: Path, progress: Progress | None = None) -> Path:
+    """Télécharge uniquement l'archive de l'application (sans doc ni dépôt complet)."""
+    report = progress or (lambda _f, _m: None)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / re.sub(r"[^A-Za-z0-9._-]", "_", release.asset_name)
+    part = dest.with_name(dest.name + ".part")
+    report(0.0, f"Téléchargement de la mise à jour {release.version}…")
+    req = urllib.request.Request(release.asset_url, headers=_github_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=45.0) as resp, part.open("wb") as fh:
+            total = int(resp.headers.get("Content-Length") or release.asset_size or 0)
+            done = 0
+            while True:
+                chunk = resp.read(262144)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+                fraction = (done / total) if total > 0 else 0.0
+                report(fraction, f"Mise à jour {release.version}… {done / 1048576:.1f} Mo")
+        part.replace(dest)
+    except urllib.error.HTTPError as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError(f"Téléchargement de la mise à jour refusé (HTTP {exc.code}).") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError(f"Échec du téléchargement de la mise à jour : {exc}") from exc
+    report(1.0, "Mise à jour téléchargée")
+    return dest
+
+
+def _validate_archive(archive: Path) -> None:
+    try:
+        with zipfile.ZipFile(archive) as zf:
+            names = set(zf.namelist())
+            for member in REQUIRED_MEMBERS:
+                if member not in names:
+                    raise UpdateError(f"Archive de mise à jour incomplète : {member} manquant.")
+            for name in names:
+                if name.startswith("/") or ".." in Path(name).parts:
+                    raise UpdateError("Archive de mise à jour dangereuse.")
+    except zipfile.BadZipFile as exc:
+        raise UpdateError("L'archive de mise à jour est corrompue.") from exc
+
+
+def default_install_root() -> Path:
+    data = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return data / APP_STATE_DIR_NAME / "app"
+
+
+def current_app_root() -> Path | None:
+    """Dossier de l'application en cours d'exécution (contient src/, data/, bin/)."""
+    package_dir = Path(__file__).resolve().parent
+    root = package_dir.parent.parent
+    if (root / "src" / "fedora_theme_studio").is_dir() and (root / "bin" / "fedora-theme-studio").is_file():
+        return root
+    return None
+
+
+def apply_update(archive: Path, install_root: Path, progress: Progress | None = None) -> Path:
+    """Remplace le dossier de l'application par la nouvelle version (échange atomique)."""
+    report = progress or (lambda _f, _m: None)
+    _validate_archive(archive)
+    install_root = Path(install_root).expanduser()
+    install_root.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix="app-new-", dir=str(install_root.parent)))
+    backup = install_root.with_name(install_root.name + ".old")
+    try:
+        report(0.1, "Extraction de la mise à jour…")
+        with zipfile.ZipFile(archive) as zf:
+            zf.extractall(staging)
+        # Certaines archives placent tout dans un dossier racine.
+        source = staging
+        entries = [p for p in staging.iterdir()]
+        if len(entries) == 1 and entries[0].is_dir() and (entries[0] / "src").is_dir():
+            source = entries[0]
+        for member in REQUIRED_MEMBERS:
+            if not (source / member).is_file():
+                raise UpdateError(f"Archive de mise à jour incomplète : {member} manquant.")
+        launcher = source / "bin" / "fedora-theme-studio"
+        launcher.chmod(launcher.stat().st_mode | 0o755)
+        report(0.7, "Installation de la nouvelle version…")
+        if backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+        if install_root.exists():
+            install_root.rename(backup)
+        try:
+            source.rename(install_root)
+        except OSError:
+            if backup.exists() and not install_root.exists():
+                backup.rename(install_root)
+            raise
+        report(0.9, "Nettoyage…")
+        shutil.rmtree(backup, ignore_errors=True)
+        report(1.0, "Mise à jour installée")
+        return install_root
+    except OSError as exc:
+        raise UpdateError(f"Impossible de remplacer l'application : {exc}") from exc
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def restart_app(app_root: Path | None = None) -> None:
+    """Relance l'application sur la nouvelle version (os.execv)."""
+    root = Path(app_root) if app_root else default_install_root()
+    env = os.environ.copy()
+    src = root / "src"
+    if src.is_dir():
+        env["PYTHONPATH"] = str(src) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        env["FTS_APP_ROOT"] = str(root)
+        os.chdir(str(root))
+        python = sys.executable or "python3"
+        os.execve(python, [python, "-m", "fedora_theme_studio"] + sys.argv[1:], env)
+    launcher = root / "bin" / "fedora-theme-studio"
+    if launcher.is_file():
+        os.execve(str(launcher), [str(launcher)] + sys.argv[1:], env)
+    raise UpdateError("Impossible de relancer l'application : lanceur introuvable.")
+
+
+def changelog_path() -> Path | None:
+    """Cherche CHANGELOG.md dans le dossier de l'application."""
+    candidates: list[Path] = []
+    env_root = os.environ.get("FTS_APP_ROOT")
+    if env_root:
+        candidates.append(Path(env_root) / "CHANGELOG.md")
+    root = current_app_root()
+    if root:
+        candidates.append(root / "CHANGELOG.md")
+    candidates.append(Path.cwd() / "CHANGELOG.md")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def read_changelog() -> str:
+    path = changelog_path()
+    if path is None:
+        return "Changelog indisponible. Consultez https://github.com/" + GITHUB_REPO + "/blob/main/CHANGELOG.md"
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "Impossible de lire le changelog."

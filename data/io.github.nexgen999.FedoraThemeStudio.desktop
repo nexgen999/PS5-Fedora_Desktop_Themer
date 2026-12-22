@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Fedora Theme Studio
+GenericName=Theme Installer
+Comment=Télécharger et installer des thèmes GTK, GNOME Shell, icônes, curseurs, fonds d'écran et extensions depuis gnome-look.org
+Exec=@BIN@
+Icon=@ICON@
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=theme;gtk;gnome;icons;cursors;wallpaper;fedora;gnome-look;
+StartupNotify=true
+StartupWMClass=io.github.nexgen999.FedoraThemeStudio

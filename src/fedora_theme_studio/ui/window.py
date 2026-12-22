@@ -1,0 +1,367 @@
+"""Fenêtre principale de Fedora Theme Studio."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gio, Gtk  # noqa: E402
+
+from .. import __app_name__, __version__, updater  # noqa: E402
+from ..api import OcsClient  # noqa: E402
+from ..config import AppConfig, AppPaths, GITHUB_REPO  # noqa: E402
+from ..installer import Manifest  # noqa: E402
+from ..terminal import JournalView, TerminalWidget  # noqa: E402
+from .browse import BrowsePage  # noqa: E402
+from .dialogs import ChangelogDialog, show_about  # noqa: E402
+from .installed import InstalledPage  # noqa: E402
+from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
+
+AUTO_CHECK_DELAY_MS = 2500
+CHECK_INTERVAL_SECONDS = 6 * 3600
+
+
+class StudioWindow(Adw.ApplicationWindow):
+    def __init__(self, app: Adw.Application) -> None:
+        super().__init__(application=app, title=__app_name__)
+        self.app = app
+        self.paths = AppPaths.default()
+        self.client = OcsClient()
+        self.manifest = Manifest(self.paths.manifest_file)
+        self.config = AppConfig.load(self.paths)
+
+        self.set_default_size(1180, 800)
+        self.set_size_request(720, 520)
+
+        self._checking_update = False
+        self._updating = False
+        self._pending_release: updater.ReleaseInfo | None = None
+        self._restart_root: Path | None = None
+        self._update_error = ""
+        self._auto_check_done = False
+
+        self._load_css()
+
+        # Pages
+        self.browse_page = BrowsePage(self)
+        self.installed_page = InstalledPage(self)
+        self.terminal_page, self.journal, self.terminal = self._build_terminal_page()
+
+        self.view_stack = Adw.ViewStack()
+        self.view_stack.set_vexpand(True)
+        self.view_stack.set_hexpand(True)
+        self.view_stack.add_titled_with_icon(self.browse_page, "browse", "Parcourir", "system-search-symbolic")
+        self.view_stack.add_titled_with_icon(self.installed_page, "installed", "Installés", "folder-download-symbolic")
+        self.view_stack.add_titled_with_icon(self.terminal_page, "terminal", "Terminal", "utilities-terminal-symbolic")
+        self.view_stack.connect("notify::visible-child-name", self._on_view_changed)
+
+        # En-tête
+        header = Adw.HeaderBar()
+        header.pack_start(self._build_menu_button())
+        switcher = Adw.ViewSwitcher()
+        switcher.set_stack(self.view_stack)
+        switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
+        header.set_title_widget(switcher)
+
+        # Bandeau de mise à jour
+        self.update_bar = self._build_update_bar()
+        self.update_revealer = Gtk.Revealer()
+        self.update_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.update_revealer.set_child(self.update_bar)
+        self.update_revealer.set_reveal_child(False)
+
+        self.toast_overlay = Adw.ToastOverlay()
+        self.toast_overlay.set_child(self.view_stack)
+
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(header)
+        toolbar.add_top_bar(self.update_revealer)
+        toolbar.set_content(self.toast_overlay)
+        self.set_content(toolbar)
+
+        self.connect("close-request", self._on_close_request)
+
+        # Mise à jour automatique au démarrage
+        GLib.timeout_add(AUTO_CHECK_DELAY_MS, self._auto_check_updates)
+        GLib.timeout_add_seconds(CHECK_INTERVAL_SECONDS, self._periodic_check)
+
+        self.journal.append(f"{__app_name__} {__version__} démarré.")
+        self.journal.append(f"Dossier d'installation : {self.paths.data_dir}")
+
+    # -- construction de l'interface ---------------------------------------
+    def _load_css(self) -> None:
+        css_path = Path(__file__).resolve().parent.parent / "style.css"
+        if not css_path.is_file():
+            return
+        try:
+            provider = Gtk.CssProvider()
+            provider.load_from_path(str(css_path))
+            display = Gdk.Display.get_default()
+            if display is not None:
+                Gtk.StyleContext.add_provider_for_display(
+                    display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                )
+        except GLib.Error:
+            pass
+
+    def _build_menu_button(self) -> Gtk.MenuButton:
+        menu = Gio.Menu()
+        section1 = Gio.Menu()
+        section1.append("Rechercher des mises à jour", "app.check-updates")
+        section1.append("Mises à jour automatiques", "app.auto-update")
+        section1.append("Redémarrer automatiquement", "app.auto-restart")
+        menu.append_section(None, section1)
+        section2 = Gio.Menu()
+        section2.append("Journal des modifications", "app.changelog")
+        section2.append("À propos", "app.about")
+        section2.append("Quitter", "app.quit")
+        menu.append_section(None, section2)
+        button = Gtk.MenuButton()
+        button.set_icon_name("open-menu-symbolic")
+        button.set_menu_model(menu)
+        button.set_tooltip_text("Menu principal")
+        button.add_css_class("flat")
+        return button
+
+    def _build_update_bar(self) -> Gtk.Box:
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        bar.add_css_class("update-bar")
+        bar.set_margin_top(8)
+        bar.set_margin_bottom(8)
+        bar.set_margin_start(14)
+        bar.set_margin_end(14)
+        icon = Gtk.Image.new_from_icon_name("software-update-available-symbolic")
+        icon.set_valign(Gtk.Align.CENTER)
+        bar.append(icon)
+        self.update_label = make_label("", css=("heading",), ellipsize="end")
+        self.update_label.set_hexpand(True)
+        self.update_label.set_valign(Gtk.Align.CENTER)
+        bar.append(self.update_label)
+        self.update_progress = Gtk.ProgressBar()
+        self.update_progress.set_size_request(170, -1)
+        self.update_progress.set_valign(Gtk.Align.CENTER)
+        self.update_progress.set_visible(False)
+        bar.append(self.update_progress)
+        self.update_spinner = Adw.Spinner()
+        self.update_spinner.set_valign(Gtk.Align.CENTER)
+        self.update_spinner.set_visible(False)
+        bar.append(self.update_spinner)
+        self.update_button = make_button("Installer", "folder-download-symbolic", css=("suggested-action", "pill"))
+        self.update_button.set_valign(Gtk.Align.CENTER)
+        self.update_button.connect("clicked", self._on_update_button_clicked)
+        self.update_button.set_visible(False)
+        bar.append(self.update_button)
+        return bar
+
+    def _build_terminal_page(self) -> tuple[Gtk.Box, JournalView, TerminalWidget]:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        bar.set_margin_top(8)
+        bar.set_margin_bottom(8)
+        bar.set_margin_start(12)
+        bar.set_margin_end(12)
+        title = make_label("Terminal intégré", css=("heading",))
+        bar.append(title)
+        hint = make_label(
+            "Shell de l'utilisateur dans votre dossier personnel. Le journal des opérations s'affiche au-dessus.",
+            css=("dim-label", "caption"),
+            ellipsize="end",
+        )
+        hint.set_hexpand(True)
+        hint.set_valign(Gtk.Align.CENTER)
+        bar.append(hint)
+        clear_button = make_button("Effacer le journal", "edit-clear-symbolic", css=("flat",))
+        bar.append(clear_button)
+        box.append(bar)
+
+        journal = JournalView()
+        clear_button.connect("clicked", lambda *_: journal.clear())
+        box.append(journal)
+        separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        box.append(separator)
+        terminal = TerminalWidget()
+        box.append(terminal)
+        return box, journal, terminal
+
+    # -- interactions -------------------------------------------------------
+    def _on_view_changed(self, *_args) -> None:
+        name = self.view_stack.get_visible_child_name()
+        if name == "installed":
+            self.installed_page.refresh()
+        elif name == "terminal":
+            self.terminal.grab_focus_terminal()
+
+    def _on_close_request(self, *_args) -> bool:
+        self.terminal.close()
+        return False
+
+    def toast(self, message: str) -> None:
+        toast = Adw.Toast(title=message)
+        toast.set_timeout(4)
+        self.toast_overlay.add_toast(toast)
+
+    def on_item_changed(self) -> None:
+        self.installed_page.refresh()
+        self.browse_page.update_installed_state()
+
+    def set_auto_update(self, enabled: bool) -> None:
+        self.config.auto_update = enabled
+        self.config.save(self.paths)
+        self.journal.append(f"Mises à jour automatiques : {'activées' if enabled else 'désactivées'}.")
+        self.toast(f"Mises à jour automatiques {'activées' if enabled else 'désactivées'}")
+
+    def set_auto_restart(self, enabled: bool) -> None:
+        self.config.auto_restart = enabled
+        self.config.save(self.paths)
+        self.journal.append(f"Redémarrage automatique : {'activé' if enabled else 'désactivé'}.")
+        self.toast(f"Redémarrage automatique {'activé' if enabled else 'désactivé'}")
+
+    def open_changelog(self) -> None:
+        ChangelogDialog().present(self)
+
+    def open_about(self) -> None:
+        show_about(self)
+
+    # -- mises à jour -------------------------------------------------------
+    def _auto_check_updates(self) -> bool:
+        if self._auto_check_done:
+            return False
+        self._auto_check_done = True
+        self.check_updates(manual=False)
+        return False
+
+    def _periodic_check(self) -> bool:
+        if not self._updating:
+            self.check_updates(manual=False)
+        return True
+
+    def check_updates(self, manual: bool = False) -> None:
+        if self._checking_update or self._updating:
+            return
+        self._checking_update = True
+        if manual:
+            self.toast("Recherche de mises à jour…")
+            self.journal.append(f"Recherche de mises à jour sur GitHub ({GITHUB_REPO})…")
+
+        def work():
+            return updater.check_for_update()
+
+        run_async(work, lambda info: self._on_update_checked(info, manual), lambda exc: self._on_update_check_error(exc, manual))
+
+    def _on_update_checked(self, info: updater.ReleaseInfo | None, manual: bool) -> None:
+        self._checking_update = False
+        if info is None:
+            if manual:
+                self.toast(f"Vous utilisez la dernière version ({__version__}).")
+                self.journal.append(f"Aucune mise à jour disponible (version {__version__}).")
+            return
+        self.journal.append(f"Mise à jour {info.version} disponible (version actuelle {__version__}).")
+        if self.config.auto_update:
+            self.start_update(info)
+        else:
+            self._show_update_available(info)
+
+    def _on_update_check_error(self, error: Exception, manual: bool) -> None:
+        self._checking_update = False
+        message = str(error) or "Recherche de mise à jour impossible."
+        self.journal.append(f"Mise à jour : {message}")
+        if manual:
+            self.toast(message)
+
+    def _show_update_available(self, info: updater.ReleaseInfo) -> None:
+        self._pending_release = info
+        self._update_error = ""
+        self.update_label.set_text(f"Mise à jour {info.version} disponible")
+        self.update_spinner.set_visible(False)
+        self.update_progress.set_visible(False)
+        set_button_label(self.update_button, "Installer la mise à jour")
+        self.update_button.set_sensitive(True)
+        self.update_button.set_visible(True)
+        self.update_revealer.set_reveal_child(True)
+
+    def _on_update_button_clicked(self, *_args) -> None:
+        if self._updating:
+            return
+        if self._restart_root is not None:
+            self._restart_now(self._restart_root)
+            return
+        if self._pending_release is not None:
+            self.start_update(self._pending_release)
+
+    def start_update(self, info: updater.ReleaseInfo) -> None:
+        if self._updating:
+            return
+        self._updating = True
+        self._pending_release = info
+        self._restart_root = None
+        self._update_error = ""
+        self.update_label.set_text(f"Installation de la mise à jour {info.version}…")
+        self.update_button.set_visible(False)
+        self.update_progress.set_fraction(0.0)
+        self.update_progress.set_visible(True)
+        self.update_spinner.set_visible(True)
+        self.update_revealer.set_reveal_child(True)
+        self.journal.append(f"Téléchargement de la mise à jour {info.version} ({info.asset_name})…")
+        updates_dir = self.paths.cache_dir / "updates"
+        install_root = updater.default_install_root()
+
+        def report(fraction: float, message: str) -> None:
+            GLib.idle_add(self._set_update_progress, fraction, message)
+
+        def work() -> Path:
+            archive = updater.download_update(info, updates_dir, progress=report)
+            report(0.0, "Extraction et installation…")
+            return updater.apply_update(archive, install_root, progress=report)
+
+        run_async(work, self._on_update_installed, self._on_update_failed)
+
+    def _set_update_progress(self, fraction: float, message: str) -> bool:
+        if message:
+            self.update_label.set_text(message)
+        if fraction is not None and fraction >= 0:
+            self.update_progress.set_fraction(max(0.0, min(1.0, fraction)))
+        return False
+
+    def _on_update_installed(self, root: Path) -> None:
+        self._updating = False
+        self.update_spinner.set_visible(False)
+        self.update_progress.set_fraction(1.0)
+        self.update_label.set_text("Mise à jour installée")
+        self.journal.append(f"Mise à jour {self._pending_release.version if self._pending_release else ''} installée dans {root}.")
+        if self.config.auto_restart:
+            self.update_label.set_text("Mise à jour installée — redémarrage…")
+            self.journal.append("Redémarrage automatique de l'application…")
+            GLib.timeout_add(500, self._restart_now, root)
+        else:
+            set_button_label(self.update_button, "Redémarrer")
+            self.update_button.set_sensitive(True)
+            self.update_button.set_visible(True)
+            self._pending_release = None
+            self._restart_root = root
+            self.toast("Mise à jour installée. Redémarrage requis.")
+
+    def _restart_now(self, root: Path) -> bool:
+        try:
+            updater.restart_app(root)
+        except Exception as exc:  # noqa: BLE001
+            self._on_update_failed(exc)
+        return False
+
+    def _on_update_failed(self, error: Exception) -> None:
+        self._updating = False
+        message = str(error) or "Échec de la mise à jour."
+        self._update_error = message
+        self.update_spinner.set_visible(False)
+        self.update_progress.set_visible(False)
+        self.update_label.set_text(f"Échec de la mise à jour : {message}")
+        set_button_label(self.update_button, "Réessayer")
+        self.update_button.set_sensitive(True)
+        self.update_button.set_visible(True)
+        self._restart_root = None
+        self.update_revealer.set_reveal_child(True)
+        self.journal.append(f"ERREUR de mise à jour : {message}")
+        self.toast(f"Échec de la mise à jour : {message}")

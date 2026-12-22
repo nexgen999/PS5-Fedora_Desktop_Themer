@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout minimal files
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            src
+            bin
+            data
+            CHANGELOG.md
+          sparse-checkout-cone-mode: false
+
+      - name: Read version
+        id: version
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import re, pathlib
+          text = pathlib.Path("src/fedora_theme_studio/__init__.py").read_text()
+          version = re.search(r'__version__\s*=\s*"([^"]+)"', text).group(1)
+          print(f"version={version}")
+          print(f"asset=fedora-theme-studio-{version}.zip")
+          PY
+
+      - name: Build minimal app archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="$(mktemp -d)"
+          cp -r src "$STAGE/src"
+          cp -r bin "$STAGE/bin"
+          cp -r data "$STAGE/data"
+          cp CHANGELOG.md "$STAGE/CHANGELOG.md"
+          find "$STAGE" -type d -name "__pycache__" -prune -exec rm -rf {} +
+          find "$STAGE" -type f -name "*.pyc" -delete
+          chmod +x "$STAGE/bin/fedora-theme-studio"
+          mkdir -p dist
+          (cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/dist/${{ steps.version.outputs.asset }}" src bin data CHANGELOG.md)
+          unzip -l "dist/${{ steps.version.outputs.asset }}"
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Fedora Theme Studio ${{ steps.version.outputs.version }}"
+          files: dist/${{ steps.version.outputs.asset }}
+          generate_release_notes: false
+          body_path: CHANGELOG.md
