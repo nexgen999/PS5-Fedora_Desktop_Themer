@@ -176,7 +176,14 @@ def _extract_zip(archive: Path, dest: Path) -> None:
                 _safe_member_path(dest, info.filename)
                 mode = (info.external_attr >> 16) & 0o170000
                 if mode == stat.S_IFLNK:
-                    raise InstallError(f"Lien symbolique refusé dans le zip ({info.filename}).")
+                    # Lien symbolique stocké comme texte : accepté seulement s'il reste dans le dossier.
+                    link = zf.read(info).decode("utf-8", errors="ignore").strip()
+                    if not link or os.path.isabs(link):
+                        raise InstallError(f"Lien symbolique absolu refusé dans le zip ({info.filename}).")
+                    resolved = (dest / Path(info.filename).parent / link).resolve()
+                    root = dest.resolve()
+                    if resolved != root and root not in resolved.parents:
+                        raise InstallError(f"Lien symbolique hors dossier refusé ({info.filename}).")
             zf.extractall(dest)
     except zipfile.BadZipFile as exc:
         raise InstallError(f"Archive zip illisible : {exc}") from exc
@@ -289,6 +296,8 @@ def find_install_roots(extracted: Path, kind: str) -> list[Path]:
         found = _find_matching_dirs(extracted, _is_gtk_root)
     elif kind == "shell":
         found = _find_matching_dirs(extracted, _is_shell_root)
+        if not found and _is_shell_root(extracted):
+            found = [extracted]
         if not found:
             found = _find_matching_dirs(extracted, _is_gtk_root)
     elif kind == "icons":

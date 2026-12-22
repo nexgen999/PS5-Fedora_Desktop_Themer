@@ -274,9 +274,12 @@ def make_label(
     xalign: float = 0.0,
     selectable: bool = False,
     ellipsize: str | None = None,
+    justify: str | None = None,
 ) -> Gtk.Label:
     label = Gtk.Label(label=text)
     label.set_xalign(xalign)
+    if justify == "center":
+        label.set_justify(Gtk.Justification.CENTER)
     if wrap:
         label.set_wrap(True)
         label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)

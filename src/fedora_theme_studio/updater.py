@@ -113,23 +113,92 @@ def fetch_latest_release(repo: str = GITHUB_REPO, timeout: float = 20.0) -> dict
     return payload
 
 
+def _fetch_main_version(repo: str = GITHUB_REPO, timeout: float = 15.0, branch: str = "main") -> str:
+    """Lit la version de l'application dans la branche principale du dépôt."""
+    url = f"https://raw.githubusercontent.com/{repo}/{branch}/src/fedora_theme_studio/__init__.py"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise UpdateError(f"GitHub a répondu avec le code HTTP {exc.code}.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise UpdateError(f"Impossible de joindre GitHub : {exc}") from exc
+    match = re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', text)
+    if not match:
+        raise UpdateError("Version introuvable dans le dépôt GitHub.")
+    return match.group(1)
+
+
+def _repository_update(repo: str, version: str, current: str, tag: str = "main") -> ReleaseInfo | None:
+    """Mise à jour depuis une étiquette ou la branche main (sans release GitHub publiée)."""
+    if not is_newer(version, current):
+        return None
+    if tag == "main":
+        asset_url = f"https://github.com/{repo}/archive/refs/heads/main.zip"
+        name = f"Version {version} (branche main)"
+        notes = "Mise à jour récupérée depuis la branche principale du dépôt GitHub."
+        page_url = f"https://github.com/{repo}"
+    else:
+        asset_url = f"https://github.com/{repo}/archive/refs/tags/{tag}.zip"
+        name = f"Version {version}"
+        notes = "Mise à jour récupérée depuis l'étiquette GitHub."
+        page_url = f"https://github.com/{repo}/releases/tag/{tag}"
+    return ReleaseInfo(
+        version=version,
+        tag=tag,
+        name=name,
+        notes=notes,
+        page_url=page_url,
+        asset_url=asset_url,
+        asset_name=_asset_name(version),
+        asset_size=0,
+    )
+
+
+def _fallback_update(repo: str, current: str, timeout: float) -> ReleaseInfo | None:
+    """Aucune release publiée : vérifie les étiquettes puis la branche main."""
+    tags_url = f"https://api.github.com/repos/{repo}/tags?per_page=30"
+    try:
+        req = urllib.request.Request(tags_url, headers=_github_headers())
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            tags = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        tags = []
+    best_tag = ""
+    best_version = ""
+    if isinstance(tags, list):
+        for entry in tags:
+            tag_name = str((entry or {}).get("name") or "")
+            version = tag_name.lstrip("vV")
+            if is_newer(version, best_version or "0"):
+                best_tag, best_version = tag_name, version
+    if best_tag and is_newer(best_version, current):
+        return _repository_update(repo, best_version, current, tag=best_tag)
+    version = _fetch_main_version(repo=repo, timeout=timeout)
+    return _repository_update(repo, version, current, tag="main")
+
+
 def check_for_update(
     repo: str = GITHUB_REPO,
     current: str = __version__,
     timeout: float = 20.0,
 ) -> ReleaseInfo | None:
-    """Retourne la release à installer si elle est plus récente que la version courante."""
-    release = fetch_latest_release(repo=repo, timeout=timeout)
+    """Retourne la mise à jour à installer (release GitHub, étiquette ou branche main)."""
+    try:
+        release = fetch_latest_release(repo=repo, timeout=timeout)
+    except UpdateError as exc:
+        if "Aucune release" in str(exc):
+            return _fallback_update(repo, current, timeout)
+        raise
     tag = str(release.get("tag_name") or "")
     version = tag.lstrip("vV")
     if not is_newer(version, current):
         return None
     asset = _find_release_asset(release, version)
     if asset is None:
-        raise UpdateError(
-            f"La version {version} est publiée, mais l'archive d'application "
-            f"{_asset_name(version)} est absente de la release GitHub."
-        )
+        # Release sans archive jointe : on prend l'archive de l'étiquette.
+        return _repository_update(repo, version, current, tag=tag)
     return ReleaseInfo(
         version=version,
         tag=tag,

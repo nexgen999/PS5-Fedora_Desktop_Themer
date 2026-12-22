@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Version 0.1.0</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
+  <strong>Version 0.1.1</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
 </p>
 
 Application de bureau qui télécharge et installe depuis [gnome-look.org](https://www.gnome-look.org)
@@ -40,7 +40,7 @@ Le script :
 1. vérifie les composants Fedora nécessaires et **les installe automatiquement** avec
    `sudo dnf install -y python3-gobject gtk4 libadwaita vte291-gtk4` (mot de passe demandé via
    `pkexec` en session graphique, sinon `sudo`) ;
-2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.0.zip`,
+2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.1.zip`,
    code + données, sans documentation ni dépôt complet), ou clone le dépôt en dernier recours ;
 3. installe l'application dans `~/.local/share/fedora-theme-studio/app`, le lanceur
    `~/.local/bin/fedora-theme-studio`, l'entrée de menu, l'icône d'éditeur de thème et le fichier appstream.
@@ -81,12 +81,12 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
 - **Installation automatique** : chaque type va dans le bon dossier GNOME (voir tableau plus bas).
 - **Barre de progression** : téléchargement, extraction et copie sont suivis en direct pour chaque installation.
 - **Détection des éléments existants** : la page « Installés » scanne `~/.local/share/themes` (et `~/.themes`), `~/.local/share/icons` (et `~/.icons`), `~/.local/share/backgrounds` et `~/.local/share/gnome-shell/extensions` pour afficher aussi les thèmes déjà présents, marqués « Détecté sur le système ».
-- **Page « Configurer »** : choisir et appliquer directement un thème GTK, un thème GNOME Shell, des icônes, des curseurs, un fond d'écran (vignettes) et activer/désactiver les extensions GNOME, avec affichage des réglages actuels.
+- **Page « Configurer »** : choisir et appliquer directement un thème GTK, un thème GNOME Shell, des icônes, des curseurs, un fond d'écran (vignettes) et activer/désactiver les extensions GNOME, avec affichage des réglages actuels. Les choix par défaut **Adwaita** et **Défaut (sans thème Shell)** permettent de revenir au thème d'origine de GNOME.
 - **Désinstallation / suppression** : depuis la fiche d'un élément ou depuis la page « Installés » (éléments installés par l'application ou détectés sur le système).
 - **Terminal intégré** : VTE (shell de l'utilisateur) + journal des opérations de l'application.
 - **Mises à jour automatiques** : l'application interroge GitHub Releases au démarrage, télécharge
   uniquement l'archive minimale de l'application, remplace sa copie installée puis redémarre.
-- **Journal des modifications** : consultable dans le menu « Journal des modifications ».
+- **Journal des modifications et À propos** : consultables dans des fenêtres séparées depuis le menu.
 - **Icône d'éditeur de thème** : palette de couleurs, pinceau et fenêtre GNOME.
 
 ## Dossiers d'installation
@@ -115,6 +115,9 @@ Après l'installation d'une extension, déconnectez-vous puis reconnectez-vous s
    l'archive `fedora-theme-studio-<version>.zip` publiée en pièce jointe de la release.
    Cette archive contient seulement `src/`, `bin/`, `data/` et `CHANGELOG.md` — pas la documentation,
    pas les tests, pas le dépôt complet.
+   Si aucune release n'est publiée, l'application vérifie les étiquettes GitHub puis la version
+   de la branche `main` (`src/fedora_theme_studio/__init__.py`) et télécharge l'archive
+   correspondante (étiquette ou branche `main`).
 3. L'archive est extraite dans un dossier temporaire, validée, puis échangée avec le dossier de
    l'application installée (`~/.local/share/fedora-theme-studio/app`).
 4. L'application se relance automatiquement avec `os.execv` sur la nouvelle version.

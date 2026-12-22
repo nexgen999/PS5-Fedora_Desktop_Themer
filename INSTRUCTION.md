@@ -1,4 +1,4 @@
-# Guide d'utilisation — Fedora Theme Studio 0.1.0
+# Guide d'utilisation — Fedora Theme Studio 0.1.1
 
 Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
 
@@ -78,8 +78,8 @@ Chaque ligne propose **Configurer** (icône engrenage) et **Supprimer** (corbeil
 
 La page **Configurer** permet de choisir et d'appliquer directement à GNOME :
 
-- **Thème GTK** : `gsettings set org.gnome.desktop.interface gtk-theme …` et `color-scheme` (sombre/clair selon le nom) ;
-- **Thème GNOME Shell** : active l'extension *User Themes* puis `gsettings set org.gnome.shell.extensions.user-theme name …` ;
+- **Thème GTK** : `gsettings set org.gnome.desktop.interface gtk-theme …` et `color-scheme` (sombre/clair selon le nom) ; choisissez « Adwaita (par défaut) » pour revenir au thème d'origine ;
+- **Thème GNOME Shell** : active l'extension *User Themes* puis `gsettings set org.gnome.shell.extensions.user-theme name …` ; choisissez « Défaut (sans thème Shell) » pour désactiver *User Themes* et revenir au thème d'origine ;
 - **Icônes** : `gsettings set org.gnome.desktop.interface icon-theme …` ;
 - **Curseurs de souris** : `gsettings set org.gnome.desktop.interface cursor-theme …` ;
 - **Fond d'écran** : cliquez sur une vignette puis **Appliquer le fond d'écran** (`picture-uri` et `picture-uri-dark`) ;

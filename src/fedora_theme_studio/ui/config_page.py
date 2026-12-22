@@ -13,10 +13,17 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from .. import system_config  # noqa: E402
 from ..config import KIND_ICONS  # noqa: E402
-from ..scanner import FoundItem, scan_installed  # noqa: E402
+from ..scanner import FoundItem, default_items, scan_installed  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
 
 INVALID_LIST_POSITION = getattr(Gtk, "INVALID_LIST_POSITION", 4294967295)
+
+
+def item_value(item: FoundItem) -> str:
+    """Valeur à envoyer à GNOME (nom de dossier, ou valeur par défaut comme « Adwaita »)."""
+    if item.is_default or item.value:
+        return item.value
+    return Path(item.path).name
 
 
 def _set_picture(picture: Gtk.Picture, path: str) -> bool:
@@ -103,18 +110,20 @@ class ChoiceSection(Gtk.Box):
                 self.apply_button.set_sensitive(False)
                 self.preview.set_visible(False)
                 return
-            labels = [f"{item.name}" for item in items]
+            labels = [
+                f"{item.name}  ({item.detail})" if item.is_default and item.detail else item.name
+                for item in items
+            ]
             self._items_map = items
             self.dropdown.set_model(Gtk.StringList.new(labels))
             self.dropdown.set_sensitive(True)
             self.apply_button.set_sensitive(True)
             target = 0
             for index, item in enumerate(items):
-                if Path(item.path).name == current:
+                if item_value(item) == current:
                     target = index
                     break
             else:
-                # Sinon, sélectionne le premier thème (ou celui dont le nom lisible correspond).
                 for index, item in enumerate(items):
                     if item.name == current:
                         target = index
@@ -126,7 +135,17 @@ class ChoiceSection(Gtk.Box):
 
     def select_value(self, value: str) -> bool:
         for index, item in enumerate(self._items_map):
-            if Path(item.path).name == value or item.name == value or item.path == value:
+            if item_value(item) == value or item.name == value or item.path == value:
+                self._updating = True
+                try:
+                    self.dropdown.set_selected(index)
+                finally:
+                    self._updating = False
+                self._update_preview(index)
+                return True
+        # « Adwaita » doit aussi trouver « Adwaita (par défaut) ».
+        for index, item in enumerate(self._items_map):
+            if item.is_default and value.lower().startswith(item_value(item).lower()):
                 self._updating = True
                 try:
                     self.dropdown.set_selected(index)
@@ -139,7 +158,7 @@ class ChoiceSection(Gtk.Box):
     def _update_preview(self, index: int) -> None:
         if 0 <= index < len(self._items_map):
             item = self._items_map[index]
-            visible = _set_picture(self.preview, item.preview)
+            visible = not item.is_default and _set_picture(self.preview, item.preview)
             self.preview.set_visible(visible)
         else:
             self.preview.set_visible(False)
@@ -161,7 +180,7 @@ class ChoiceSection(Gtk.Box):
         item = self._selected_item()
         if item is None:
             return
-        value = Path(item.path).name
+        value = item_value(item)
         self.apply_button.set_sensitive(False)
         set_button_label(self.apply_button, "Application…")
         self.status_label.set_text("")
@@ -453,8 +472,8 @@ class ConfigPage(Gtk.Box):
     """Page de configuration : sélectionner puis appliquer chaque élément à GNOME."""
 
     SECTIONS = (
-        ("gtk", "Thème GTK", "Applique le thème GTK 3 et GTK 4 (Libadwaita) aux applications.", "applications-graphics-symbolic"),
-        ("shell", "Thème GNOME Shell", "Barre supérieure et aperçu des activités (extension « User Themes »).", "preferences-desktop-theme-symbolic"),
+        ("gtk", "Thème GTK", "Applique le thème GTK 3 et GTK 4 (Libadwaita) aux applications. Choisissez « Adwaita (par défaut) » pour revenir au thème d'origine.", "applications-graphics-symbolic"),
+        ("shell", "Thème GNOME Shell", "Barre supérieure et aperçu des activités (extension « User Themes »). Choisissez « Défaut (sans thème Shell) » pour revenir au thème d'origine.", "preferences-desktop-theme-symbolic"),
         ("icons", "Icônes", "Jeu d'icônes du bureau et des applications.", "emblem-system-symbolic"),
         ("cursors", "Curseurs de souris", "Curseur X11 utilisé par GNOME.", "input-mouse-symbolic"),
     )
@@ -531,8 +550,10 @@ class ConfigPage(Gtk.Box):
             "icons": current.icons,
             "cursors": current.cursors,
         }
+        defaults = default_items()
         for kind, section in self.sections.items():
-            section.update([it for it in items if it.kind == kind], values.get(kind, ""))
+            kind_items = defaults.get(kind, []) + [it for it in items if it.kind == kind]
+            section.update(kind_items, values.get(kind, ""))
         if self.wallpaper_section is not None:
             self.wallpaper_section.update([it for it in items if it.kind == "wallpapers"], current.wallpaper)
         if self.extensions_section is not None:

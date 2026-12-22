@@ -18,7 +18,7 @@ from ..installer import Manifest  # noqa: E402
 from ..terminal import JournalView, TerminalWidget  # noqa: E402
 from .browse import BrowsePage  # noqa: E402
 from .config_page import ConfigPage  # noqa: E402
-from .dialogs import ChangelogDialog, show_about  # noqa: E402
+from .dialogs import ChangelogWindow, show_about  # noqa: E402
 from .installed import InstalledPage  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
 
@@ -43,8 +43,8 @@ class StudioWindow(Adw.ApplicationWindow):
         self._pending_release: updater.ReleaseInfo | None = None
         self._restart_root: Path | None = None
         self._update_error = ""
-        self._changelog_dialog: ChangelogDialog | None = None
-        self._about_dialog: Adw.AboutDialog | None = None
+        self._changelog_window: ChangelogWindow | None = None
+        self._about_window: Any = None
         self._auto_check_done = False
 
         self._load_css()
@@ -235,11 +235,11 @@ class StudioWindow(Adw.ApplicationWindow):
         self.toast(f"Redémarrage automatique {'activé' if enabled else 'désactivé'}")
 
     def open_changelog(self) -> None:
-        self._changelog_dialog = ChangelogDialog()
-        self._changelog_dialog.present(self)
+        self._changelog_window = ChangelogWindow(self)
+        self._changelog_window.present()
 
     def open_about(self) -> None:
-        self._about_dialog = show_about(self)
+        self._about_window = show_about(self)
 
     # -- mises à jour -------------------------------------------------------
     def _auto_check_updates(self) -> bool:

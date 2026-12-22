@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.1" date="2026-12-22">
+      <description>
+        <p>Retour au thème par défaut Adwaita, distinction thèmes GTK / GNOME Shell, installation des thèmes GNOME Shell corrigée, journal des modifications et à propos dans des fenêtres séparées, recherche de mises à jour fiabilisée.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-22">
       <description>
         <p>Version initiale : navigation gnome-look.org, installation par catégorie, aperçus, terminal, désinstallation, mises à jour automatiques et changelog.</p>

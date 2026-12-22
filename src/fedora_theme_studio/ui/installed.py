@@ -107,10 +107,11 @@ class InstalledPage(Gtk.Box):
         row = Adw.ActionRow()
         row.set_title(item.name)
         row.set_title_lines(2)
+        kind_label = KIND_LABELS.get(item.kind, item.kind)
         if item.managed and item.installed_at:
-            subtitle = f"Installé le {_format_date(item.installed_at)} · {item.file_count} fichiers · {item.path}"
+            subtitle = f"{kind_label} · Installé le {_format_date(item.installed_at)} · {item.file_count} fichiers · {item.path}"
         else:
-            subtitle = f"Détecté sur le système · {item.file_count} fichiers · {item.path}"
+            subtitle = f"{kind_label} · Détecté sur le système · {item.file_count} fichiers · {item.path}"
         row.set_subtitle(subtitle)
         row.set_subtitle_lines(2)
         row.set_subtitle_selectable(True)

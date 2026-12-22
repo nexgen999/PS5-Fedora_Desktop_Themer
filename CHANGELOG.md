@@ -3,6 +3,17 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.1] - 2026-12-22
+
+### Ajouté
+- Choix par défaut toujours proposés dans la page « Configurer » : **Adwaita (par défaut)**, Adwaita-dark, HighContrast (thème GTK), **Défaut (sans thème Shell)** (désactive *User Themes*), Adwaita / hicolor (icônes) et Adwaita (curseurs).
+- Fenêtre séparée pour le **journal des modifications** et fenêtre séparée pour **À propos** (au lieu de boîtes de dialogue superposées).
+
+### Corrigé
+- Thèmes GTK et GNOME Shell : un thème GNOME Shell n'est plus listé comme thème GTK (détection par dossiers `gtk-2.0`/`gtk-3.0`/`gtk-4.0` uniquement) ; le type est maintenant rappelé dans chaque ligne de la page « Installés ».
+- Installation des thèmes GNOME Shell : les archives `.zip` contenant des liens symboliques internes (ex. Flat Remix GNOME) sont acceptées ; un thème Shell à la racine de l'archive est reconnu ; le thème Shell est proposé dans la page « Configurer » avec son propre aperçu.
+- Recherche de mises à jour : si aucune release GitHub n'est publiée, l'application vérifie les étiquettes puis la version de la branche `main` et télécharge l'archive correspondante ; une release sans archive jointe utilise l'archive de son étiquette.
+
 ## [0.1.0] - 2026-12-22
 
 ### Ajouté

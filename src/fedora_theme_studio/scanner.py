@@ -11,6 +11,27 @@ from .installer import Manifest
 
 KIND_ORDER = ("gtk", "shell", "icons", "cursors", "wallpapers", "extensions")
 
+
+def default_items() -> dict[str, list[FoundItem]]:
+    """Choix par défaut toujours proposés dans la page Configurer (dont Adwaita)."""
+    return {
+        "gtk": [
+            FoundItem(kind="gtk", name="Adwaita (par défaut)", path="", detail="Thème GTK par défaut", value="Adwaita", is_default=True),
+            FoundItem(kind="gtk", name="Adwaita-dark", path="", detail="Thème GTK sombre par défaut", value="Adwaita-dark", is_default=True),
+            FoundItem(kind="gtk", name="HighContrast", path="", detail="Thème GTK contraste élevé", value="HighContrast", is_default=True),
+        ],
+        "shell": [
+            FoundItem(kind="shell", name="Défaut (sans thème Shell)", path="", detail="Thème GNOME Shell par défaut", value="", is_default=True),
+        ],
+        "icons": [
+            FoundItem(kind="icons", name="Adwaita (par défaut)", path="", detail="Icônes par défaut", value="Adwaita", is_default=True),
+            FoundItem(kind="icons", name="hicolor", path="", detail="Icônes de secours", value="hicolor", is_default=True),
+        ],
+        "cursors": [
+            FoundItem(kind="cursors", name="Adwaita (par défaut)", path="", detail="Curseurs par défaut", value="Adwaita", is_default=True),
+        ],
+    }
+
 # Dossiers d'images d'aperçu cherchés dans un thème.
 _PREVIEW_NAMES = ("thumbnail.png", "thumbnail.jpg", "preview.png", "preview.jpg", "preview.webp")
 
@@ -29,6 +50,8 @@ class FoundItem:
     preview: str = ""
     uuid: str = ""
     installed_at: str = ""
+    value: str = ""
+    is_default: bool = False
     extra: dict = field(default_factory=dict)
 
 
@@ -95,9 +118,8 @@ def _wallpaper_roots(paths: AppPaths) -> list[Path]:
 
 
 def _is_gtk_theme(directory: Path) -> bool:
-    return any((directory / sub).is_dir() for sub in ("gtk-3.0", "gtk-4.0", "gtk-2.0")) or (
-        (directory / "index.theme").is_file() and "gtk" in _read_text(directory / "index.theme").lower()
-    )
+    """Vrai si le dossier contient de vrais styles GTK (pas seulement un index.theme de thème Shell)."""
+    return any((directory / sub).is_dir() for sub in ("gtk-3.0", "gtk-3.20", "gtk-4.0", "gtk-2.0"))
 
 
 def _is_shell_theme(directory: Path) -> bool:

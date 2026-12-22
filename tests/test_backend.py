@@ -172,6 +172,41 @@ class InstallerTests(PathsMixin):
                 manifest=self.manifest,
             )
 
+    def test_zip_relative_symlink_accepted(self) -> None:
+        archive = Path(self.tmp.name) / "link.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("Theme/index.theme", "Name=Theme\n")
+            zf.writestr("Theme/gtk-4.0/gtk.css", "/* css */")
+            info = zipfile.ZipInfo("Theme/share/link.xml")
+            info.external_attr = (0o120777 << 16)
+            zf.writestr(info, "../gtk-4.0/gtk.css")
+        entry = install_archive(archive, self.item, paths=self.paths, manifest=self.manifest)
+        self.assertEqual(entry.kind, "gtk")
+        self.assertTrue((self.paths.themes_dir / "Theme" / "share" / "link.xml").is_file())
+
+    def test_zip_absolute_symlink_refused(self) -> None:
+        archive = Path(self.tmp.name) / "abslink.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("Theme/index.theme", "Name=Theme\n")
+            info = zipfile.ZipInfo("Theme/link")
+            info.external_attr = (0o120777 << 16)
+            zf.writestr(info, "/etc/passwd")
+        with self.assertRaises(InstallError):
+            install_archive(archive, self.item, paths=self.paths, manifest=self.manifest)
+
+    def test_shell_theme_with_index_theme_not_gtk(self) -> None:
+        from fedora_theme_studio.scanner import scan_installed
+
+        theme = self.paths.themes_dir / "WhiteSur-Shell"
+        (theme / "gnome-shell").mkdir(parents=True)
+        (theme / "gnome-shell" / "gnome-shell.css").write_text("/* shell */")
+        (theme / "index.theme").write_text("[Desktop Entry]\nName=WhiteSur\n[X-GNOME-Metatheme]\nGtkTheme=WhiteSur-Dark\n")
+        items = scan_installed(self.paths, self.manifest)
+        gtk_names = [it.name for it in items if it.kind == "gtk"]
+        shell_names = [it.name for it in items if it.kind == "shell"]
+        self.assertNotIn("WhiteSur", gtk_names)
+        self.assertIn("WhiteSur", shell_names)
+
     def test_zip_traversal_refused(self) -> None:
         archive = make_zip(Path(self.tmp.name) / "evil.zip", {"../../evil.txt": b"x"})
         with self.assertRaises(InstallError):
@@ -297,10 +332,37 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(info.asset_url, "https://dl/app.zip")
             self.assertIsNone(updater.check_for_update(current="9.0.0"))
             releases["assets"] = []
-            with self.assertRaises(updater.UpdateError):
-                updater.check_for_update(current="1.0.0")
+            fallback = updater.check_for_update(current="1.0.0")
+            self.assertIsNotNone(fallback)
+            self.assertIsNone(updater.check_for_update(current="9.0.0"))
+            if fallback is not None:
+                self.assertIn("archive/refs/tags/v9.0.0.zip", fallback.asset_url)
         finally:
             updater.fetch_latest_release = original  # type: ignore[assignment]
+
+    def test_check_for_update_fallback_main_branch(self) -> None:
+        original_fetch = updater.fetch_latest_release
+        original_main = updater._fetch_main_version
+        original_tags = updater._fallback_update
+
+        def no_release(repo=updater.GITHUB_REPO, timeout=20.0):
+            raise updater.UpdateError("Aucune release GitHub n'est publiée pour le moment.")
+
+        updater.fetch_latest_release = no_release  # type: ignore[assignment]
+        updater._fetch_main_version = lambda repo=updater.GITHUB_REPO, timeout=15.0, branch="main": "0.1.1"  # type: ignore[assignment]
+        try:
+            info = updater.check_for_update(current="0.1.0")
+            self.assertIsNotNone(info)
+            assert info is not None
+            self.assertEqual(info.version, "0.1.1")
+            self.assertEqual(info.tag, "main")
+            self.assertIn("archive/refs/heads/main.zip", info.asset_url)
+            self.assertIsNone(updater.check_for_update(current="0.1.1"))
+            self.assertIsNone(updater.check_for_update(current="1.0.0"))
+        finally:
+            updater.fetch_latest_release = original_fetch  # type: ignore[assignment]
+            updater._fetch_main_version = original_main  # type: ignore[assignment]
+        self.assertIs(updater._fallback_update, original_tags)
 
     def test_apply_update_swaps_app(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -532,7 +594,7 @@ class SystemConfigTests(unittest.TestCase):
             if cmd[:3] == ["gsettings", "get", "org.gnome.desktop.background"]:
                 return self.Result(out="'file:///home/ps5/beach.jpg'\n")
             if cmd[:2] == ["gnome-extensions", "list"]:
-                return self.Result(out="dock@example.com\n")
+                return self.Result(out="dock@example.com\n" + system_config.USER_THEME_EXTENSION + "\n")
             return self.Result(1, err="missing")
         current = system_config.read_current(runner2)
         self.assertEqual(current.gtk, "WhiteSur-Dark")
@@ -540,7 +602,8 @@ class SystemConfigTests(unittest.TestCase):
         self.assertEqual(current.icons, "Papirus")
         self.assertEqual(current.cursors, "WhiteSur-cursors")
         self.assertEqual(current.wallpaper, "file:///home/ps5/beach.jpg")
-        self.assertEqual(current.enabled_extensions, {"dock@example.com"})
+        self.assertIn("dock@example.com", current.enabled_extensions)
+        self.assertIn(system_config.USER_THEME_EXTENSION, current.enabled_extensions)
         self.assertEqual(system_config.preview_uri("file:///home/ps5/beach.jpg"), "/home/ps5/beach.jpg")
 
     def test_apply_commands(self) -> None:
@@ -572,6 +635,35 @@ class SystemConfigTests(unittest.TestCase):
         calls.clear()
         self.assertTrue(system_config.set_extension_enabled("dock@example.com", True, runner).ok)
         self.assertEqual(calls[0], ["gnome-extensions", "enable", "dock@example.com"])
+
+    def test_default_shell_disables_user_themes(self) -> None:
+        from fedora_theme_studio import system_config
+
+        runner, calls = self._runner()
+        result = system_config.apply_shell_theme("", runner)
+        self.assertTrue(result.ok)
+        self.assertEqual(calls[0], ["gnome-extensions", "disable", system_config.USER_THEME_EXTENSION])
+
+        def no_user_theme(cmd, **kwargs):
+            if cmd[:2] == ["gnome-extensions", "list"]:
+                return self.Result(out="dock@example.com\n")
+            if cmd[1:4] == ["get", system_config.SCHEMA_USER_THEME, "name"]:
+                return self.Result(out="'WhiteSur-Dark'\n")
+            if cmd[:3] == ["gsettings", "get", "org.gnome.desktop.interface"]:
+                return self.Result(out="'Adwaita'\n")
+            return self.Result(0, out="''")
+        current = system_config.read_current(no_user_theme)
+        self.assertEqual(current.shell, "")
+
+    def test_default_items_include_adwaita(self) -> None:
+        from fedora_theme_studio.scanner import default_items
+
+        defaults = default_items()
+        gtk_values = [it.value for it in defaults["gtk"]]
+        self.assertIn("Adwaita", gtk_values)
+        self.assertIn("", [it.value for it in defaults["shell"]])
+        self.assertIn("Adwaita", [it.value for it in defaults["icons"]])
+        self.assertIn("Adwaita", [it.value for it in defaults["cursors"]])
 
     def test_apply_failure_reported(self) -> None:
         from fedora_theme_studio import system_config

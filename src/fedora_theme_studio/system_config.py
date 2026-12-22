@@ -117,7 +117,6 @@ def read_current(runner: Runner = _default_runner) -> CurrentSettings:
     """Lit les réglages GNOME actuels (valeurs vides si indisponibles)."""
     current = CurrentSettings(
         gtk=_gsettings_get(SCHEMA_INTERFACE, "gtk-theme", runner),
-        shell=_gsettings_get(SCHEMA_USER_THEME, "name", runner),
         icons=_gsettings_get(SCHEMA_INTERFACE, "icon-theme", runner),
         cursors=_gsettings_get(SCHEMA_INTERFACE, "cursor-theme", runner),
         wallpaper=_gsettings_get(SCHEMA_BACKGROUND, "picture-uri", runner),
@@ -133,6 +132,11 @@ def read_current(runner: Runner = _default_runner) -> CurrentSettings:
         current.enabled_extensions = {
             part.strip().strip("'\"") for part in raw.strip("[]").split(",") if part.strip()
         }
+    # Le thème Shell n'est actif que si l'extension User Themes est activée.
+    if USER_THEME_EXTENSION in current.enabled_extensions:
+        current.shell = _gsettings_get(SCHEMA_USER_THEME, "name", runner)
+    else:
+        current.shell = ""
     return current
 
 
@@ -146,6 +150,18 @@ def apply_gtk_theme(name: str, runner: Runner = _default_runner) -> CommandResul
 
 
 def apply_shell_theme(name: str, runner: Runner = _default_runner) -> CommandResult:
+    if not name:
+        # Retour au thème GNOME Shell par défaut : désactive l'extension User Themes.
+        result = _run(["gnome-extensions", "disable", USER_THEME_EXTENSION], runner)
+        ok = result is not None and result.returncode == 0
+        _run(["gsettings", "reset", SCHEMA_USER_THEME, "name"], runner)
+        _run(["gsettings", "set", SCHEMA_USER_THEME, "name", variant_string("")], runner)
+        if result is None:
+            return CommandResult(False, "Commande gnome-extensions introuvable.")
+        if not ok:
+            detail = ((result.stderr or result.stdout) or "").strip()
+            return CommandResult(False, detail or "Impossible de désactiver l'extension User Themes.")
+        return CommandResult(True, "Thème GNOME Shell par défaut restauré.")
     _run(["gnome-extensions", "enable", USER_THEME_EXTENSION], runner)
     result = _gsettings_set(SCHEMA_USER_THEME, "name", name, runner)
     if not result.ok:
