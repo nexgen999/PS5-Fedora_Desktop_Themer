@@ -18,6 +18,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from ..config import AppPaths  # noqa: E402
+from ..i18n import tr  # noqa: E402
 
 _IMAGE_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="fts-image")
 _IMAGE_LOCK = threading.Lock()
@@ -539,7 +540,7 @@ def make_label(
     ellipsize: str | None = None,
     justify: str | None = None,
 ) -> Gtk.Label:
-    label = Gtk.Label(label=text)
+    label = Gtk.Label(label=str(tr(text)))
     label.set_xalign(xalign)
     if justify == "center":
         label.set_justify(Gtk.Justification.CENTER)
@@ -562,11 +563,11 @@ def make_button(label: str, icon: str | None = None, *, css: tuple[str, ...] = (
     if icon:
         image = Gtk.Image.new_from_icon_name(icon)
         content.append(image)
-    text_label = Gtk.Label(label=label)
+    text_label = Gtk.Label(label=str(tr(label)))
     if label:
         content.append(text_label)
     button.set_child(content)
-    button.set_tooltip_text(label or icon or "")
+    button.set_tooltip_text(str(tr(label)) if label else (icon or ""))
     button.label_widget = text_label  # type: ignore[attr-defined]
     for name in css:
         button.add_css_class(name)

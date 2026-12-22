@@ -14,7 +14,9 @@ from gi.repository import Adw, Gdk, GLib, Gio, Gtk  # noqa: E402
 
 from .. import __app_name__, __version__, updater  # noqa: E402
 from ..api import EgoClient, OcsClient  # noqa: E402
+from ..i18n import tr  # noqa: E402
 from ..config import AppConfig, AppPaths, GITHUB_REPO  # noqa: E402
+from ..i18n import set_language  # noqa: E402
 from ..installer import Manifest  # noqa: E402
 from ..terminal import JournalView, TerminalWidget  # noqa: E402
 from .browse import BrowsePage  # noqa: E402
@@ -36,6 +38,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self.ego_client = EgoClient()
         self.manifest = Manifest(self.paths.manifest_file)
         self.config = AppConfig.load(self.paths)
+        set_language(self.config.language)
 
         self.set_default_size(1180, 800)
         self.set_size_request(720, 520)
@@ -59,10 +62,10 @@ class StudioWindow(Adw.ApplicationWindow):
         self.view_stack = Adw.ViewStack()
         self.view_stack.set_vexpand(True)
         self.view_stack.set_hexpand(True)
-        self.view_stack.add_titled_with_icon(self.browse_page, "browse", "Parcourir", "system-search-symbolic")
-        self.view_stack.add_titled_with_icon(self.installed_page, "installed", "Installés", "folder-download-symbolic")
-        self.view_stack.add_titled_with_icon(self.config_page, "config", "Configurer", "emblem-system-symbolic")
-        self.view_stack.add_titled_with_icon(self.terminal_page, "terminal", "Terminal", "utilities-terminal-symbolic")
+        self.view_stack.add_titled_with_icon(self.browse_page, "browse", str(tr("Parcourir")), "system-search-symbolic")
+        self.view_stack.add_titled_with_icon(self.installed_page, "installed", str(tr("Installés")), "folder-download-symbolic")
+        self.view_stack.add_titled_with_icon(self.config_page, "config", str(tr("Configurer")), "emblem-system-symbolic")
+        self.view_stack.add_titled_with_icon(self.terminal_page, "terminal", str(tr("Terminal")), "utilities-terminal-symbolic")
         self.view_stack.connect("notify::visible-child-name", self._on_view_changed)
 
         # En-tête
@@ -150,20 +153,20 @@ class StudioWindow(Adw.ApplicationWindow):
     def _build_menu_button(self) -> Gtk.MenuButton:
         menu = Gio.Menu()
         section1 = Gio.Menu()
-        section1.append("Rechercher des mises à jour", "app.check-updates")
-        section1.append("Mises à jour automatiques", "app.auto-update")
-        section1.append("Redémarrer automatiquement", "app.auto-restart")
+        section1.append(str(tr("Rechercher des mises à jour")), "app.check-updates")
+        section1.append(str(tr("Mises à jour automatiques")), "app.auto-update")
+        section1.append(str(tr("Redémarrer automatiquement")), "app.auto-restart")
         menu.append_section(None, section1)
         section2 = Gio.Menu()
-        section2.append("Paramètres", "app.settings")
-        section2.append("Journal des modifications", "app.changelog")
-        section2.append("À propos", "app.about")
-        section2.append("Quitter", "app.quit")
+        section2.append(str(tr("Paramètres")), "app.settings")
+        section2.append(str(tr("Journal des modifications")), "app.changelog")
+        section2.append(str(tr("À propos")), "app.about")
+        section2.append(str(tr("Quitter")), "app.quit")
         menu.append_section(None, section2)
         button = Gtk.MenuButton()
         button.set_icon_name("open-menu-symbolic")
         button.set_menu_model(menu)
-        button.set_tooltip_text("Menu principal")
+        button.set_tooltip_text(tr("Menu principal"))
         button.add_css_class("flat")
         return button
 
@@ -171,7 +174,7 @@ class StudioWindow(Adw.ApplicationWindow):
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
         back_button = make_button("Retour", "go-previous-symbolic", css=("flat",))
-        back_button.set_tooltip_text("Retour à l'application")
+        back_button.set_tooltip_text(tr("Retour à l'application"))
         back_button.connect("clicked", lambda *_: self.show_main_page())
         header.pack_start(back_button)
         header.set_title_widget(Adw.WindowTitle(title=title, subtitle=f"{__app_name__} {__version__}"))
@@ -271,6 +274,16 @@ class StudioWindow(Adw.ApplicationWindow):
         self.installed_page.refresh()
         self.config_page.refresh()
         self.browse_page.update_installed_state()
+
+    def restart_application(self) -> bool:
+        """Relance l'application (utilisé après un changement de langue ou une mise à jour)."""
+        try:
+            from .. import updater
+
+            updater.restart_app(self._restart_root)
+        except Exception as exc:  # noqa: BLE001 - message à l'utilisateur
+            self.toast(str(exc) or "Redémarrage impossible.")
+        return False
 
     def open_folder(self, kind: str) -> None:
         """Ouvre le dossier de destination GNOME correspondant à la catégorie."""
@@ -487,7 +500,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self._show_spinner(False)
         self.update_progress.set_fraction(1.0)
         self.update_label.set_text("Mise à jour installée")
-        self.update_icon_button.set_tooltip_text("Mise à jour installée — redémarrage")
+        self.update_icon_button.set_tooltip_text(tr("Mise à jour installée — redémarrage"))
         self.journal.append(f"Mise à jour {self._pending_release.version if self._pending_release else ''} installée dans {root}.")
         if self.config.auto_restart:
             self.update_label.set_text("Mise à jour installée — redémarrage…")

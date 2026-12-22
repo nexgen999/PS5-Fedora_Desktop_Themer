@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.8" date="2026-12-22">
+      <description>
+        <p>Fonds d'écran système et dossier Images, options d'adaptation à l'écran, langue française et anglaise, et barre latérale dans Installés.</p>
+      </description>
+    </release>
     <release version="0.1.7" date="2026-12-22">
       <description>
         <p>Presets et sauvegardes complètes en JSON ou ZIP, et filtres de la page Installés par catégorie.</p>

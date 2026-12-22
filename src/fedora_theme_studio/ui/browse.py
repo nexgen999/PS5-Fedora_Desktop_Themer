@@ -11,6 +11,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from ..api import format_downloads, item_id, item_previews, item_summary  # noqa: E402
+from ..i18n import tr  # noqa: E402
 from ..config import CATEGORIES, KIND_LABELS, PAGE_SIZE, SORTS, detect_kind  # noqa: E402
 from .widgets import RemotePicture, make_button, make_label, run_async  # noqa: E402
 
@@ -98,8 +99,8 @@ class BrowsePage(Gtk.Box):
         controls.set_margin_start(12)
         controls.set_margin_end(12)
 
-        self.category_dropdown = Gtk.DropDown.new_from_strings([c.title for c in CATEGORIES])
-        self.category_dropdown.set_tooltip_text("Catégorie")
+        self.category_dropdown = Gtk.DropDown.new_from_strings([str(tr(c.title)) for c in CATEGORIES])
+        self.category_dropdown.set_tooltip_text(tr("Catégorie"))
         self.category_dropdown.connect("notify::selected", self._on_category_changed)
         controls.append(self.category_dropdown)
 
@@ -109,13 +110,13 @@ class BrowsePage(Gtk.Box):
         self.search_entry.connect("search-changed", self._on_search_changed)
         controls.append(self.search_entry)
 
-        self.sort_dropdown = Gtk.DropDown.new_from_strings([label for _key, label in SORTS])
-        self.sort_dropdown.set_tooltip_text("Trier par")
+        self.sort_dropdown = Gtk.DropDown.new_from_strings([str(tr(label)) for _key, label in SORTS])
+        self.sort_dropdown.set_tooltip_text(tr("Trier par"))
         self.sort_dropdown.connect("notify::selected", self._on_sort_changed)
         controls.append(self.sort_dropdown)
 
         self.refresh_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
-        self.refresh_button.set_tooltip_text("Actualiser")
+        self.refresh_button.set_tooltip_text(tr("Actualiser"))
         self.refresh_button.connect("clicked", lambda *_: self.reload())
         controls.append(self.refresh_button)
         self.append(controls)
@@ -190,7 +191,7 @@ class BrowsePage(Gtk.Box):
 
     def _update_search_placeholder(self) -> None:
         site = "extensions.gnome.org" if getattr(self.category, "source", "ocs") == "ego" else "gnome-look.org"
-        self.search_entry.set_placeholder_text(f"Rechercher sur {site}…")
+        self.search_entry.set_placeholder_text(str(tr("Rechercher sur {site}…")).format(site=site))
 
     def _on_sort_changed(self, dropdown, _pspec) -> None:
         self._sort_index = max(0, dropdown.get_selected())
@@ -234,7 +235,7 @@ class BrowsePage(Gtk.Box):
         self._loading = False
         self.more_button.set_visible(False)
         self._show_spinner(True)
-        self.info_label.set_text("Chargement…")
+        self.info_label.set_text(str(tr("Chargement…")))
         self._fetch_page(0)
 
     def load_more(self) -> None:
@@ -291,9 +292,9 @@ class BrowsePage(Gtk.Box):
         if shown == 0:
             self.info_label.set_text("Aucun élément trouvé pour cette recherche.")
         elif total > 0:
-            self.info_label.set_text(f"{shown} élément(s) affiché(s) sur {total} · {category.title}")
+            self.info_label.set_text(str(tr("{shown} élément(s) affiché(s) sur {total} · {title}")).format(shown=shown, total=total, title=tr(category.title)))
         else:
-            self.info_label.set_text(f"{shown} élément(s) · {category.title}")
+            self.info_label.set_text(str(tr("{shown} élément(s) · {title}")).format(shown=shown, title=tr(category.title)))
 
     def _on_error(self, rid: int, error: Exception) -> None:
         if rid != self._request_id:

@@ -117,6 +117,92 @@ def _wallpaper_roots(paths: AppPaths) -> list[Path]:
     return roots
 
 
+def user_pictures_dir() -> Path | None:
+    """Dossier Images de l'utilisateur (XDG_PICTURES_DIR, sinon ~/Images ou ~/Pictures)."""
+    home = Path.home()
+    candidates: list[Path] = []
+    config = home / ".config" / "user-dirs.dirs"
+    try:
+        for line in config.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = line.strip()
+            if line.startswith("XDG_PICTURES_DIR="):
+                value = line.split("=", 1)[1].strip().strip('"').replace("$HOME", str(home))
+                if value:
+                    candidates.append(Path(value))
+                break
+    except OSError:
+        pass
+    candidates.extend([home / "Images", home / "Pictures"])
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def system_wallpaper_dirs() -> list[Path]:
+    """Dossiers de fonds d'écran fournis par le système."""
+    candidates = [
+        Path("/usr/share/backgrounds"),
+        Path("/usr/share/wallpapers"),
+        Path("/usr/local/share/backgrounds"),
+    ]
+    return [path for path in candidates if path.is_dir()]
+
+
+def scan_wallpapers(paths: AppPaths, limit_per_source: int = 120) -> dict[str, list[FoundItem]]:
+    """Classe les fonds d'écran par source : « local » (dossier de l'application), « pictures » (Images de l'utilisateur), « system » (système)."""
+    sources: list[tuple[str, str, list[Path]]] = [
+        ("local", "Mes fonds", _wallpaper_roots(paths)),
+        ("pictures", "Mes images", [p for p in [user_pictures_dir()] if p is not None]),
+        ("system", "Système", system_wallpaper_dirs()),
+    ]
+    result: dict[str, list[FoundItem]] = {"local": [], "pictures": [], "system": []}
+    seen: set[str] = set()
+    for key, detail_prefix, roots in sources:
+        bucket: list[FoundItem] = []
+        for base in roots:
+            if not base.is_dir():
+                continue
+            try:
+                files = sorted(p for p in base.rglob("*") if p.is_file())
+            except OSError:
+                continue
+            for image in files:
+                if image.suffix.lower() not in WALLPAPER_EXTENSIONS:
+                    continue
+                try:
+                    rel_parts = image.relative_to(base).parts
+                except ValueError:
+                    continue
+                if any(part.startswith(".") for part in rel_parts):
+                    continue
+                try:
+                    resolved = str(image.resolve())
+                except OSError:
+                    resolved = str(image)
+                if resolved in seen:
+                    continue
+                seen.add(resolved)
+                rel = image.relative_to(base)
+                detail = f"{detail_prefix} · {rel.parent}" if str(rel.parent) != "." else detail_prefix
+                bucket.append(
+                    FoundItem(
+                        kind="wallpapers",
+                        name=image.name,
+                        path=str(image),
+                        detail=detail,
+                        preview=str(image),
+                        file_count=1,
+                    )
+                )
+                if len(bucket) >= limit_per_source:
+                    break
+            if len(bucket) >= limit_per_source:
+                break
+        result[key] = bucket
+    return result
+
+
 def _is_gtk_theme(directory: Path) -> bool:
     """Vrai si le dossier contient de vrais styles GTK (pas seulement un index.theme de thème Shell)."""
     return any((directory / sub).is_dir() for sub in ("gtk-3.0", "gtk-3.20", "gtk-4.0", "gtk-2.0"))

@@ -226,6 +226,7 @@ class AppConfig:
     auto_update: bool = True
     auto_restart: bool = True
     detail_view: str = "page"  # "page" (pleine page dans la fenêtre) ou "popup"
+    language: str = "fr"  # "fr" ou "en"
     titlebar_minimize: bool = True
     titlebar_maximize: bool = True
     titlebar_buttons_left: bool = False
@@ -240,10 +241,14 @@ class AppConfig:
         detail_view = str(raw.get("detail_view") or "page")
         if detail_view not in {"page", "popup"}:
             detail_view = "page"
+        language = str(raw.get("language") or "fr")
+        if language not in {"fr", "en"}:
+            language = "fr"
         return cls(
             auto_update=bool(raw.get("auto_update", True)),
             auto_restart=bool(raw.get("auto_restart", True)),
             detail_view=detail_view,
+            language=language,
             titlebar_minimize=bool(raw.get("titlebar_minimize", True)),
             titlebar_maximize=bool(raw.get("titlebar_maximize", True)),
             titlebar_buttons_left=bool(raw.get("titlebar_buttons_left", False)),
@@ -255,6 +260,7 @@ class AppConfig:
             "auto_update": self.auto_update,
             "auto_restart": self.auto_restart,
             "detail_view": self.detail_view,
+            "language": self.language,
             "titlebar_minimize": self.titlebar_minimize,
             "titlebar_maximize": self.titlebar_maximize,
             "titlebar_buttons_left": self.titlebar_buttons_left,

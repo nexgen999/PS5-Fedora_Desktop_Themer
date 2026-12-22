@@ -3,6 +3,16 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.8] - 2026-12-22
+
+### Ajouté
+- **Fonds d'écran : trois sources** dans Configurer → Fond d'écran : **Mes fonds** (`~/.local/share/backgrounds`), **Mes images** (dossier Images de l'utilisateur, `XDG_PICTURES_DIR`, sinon `~/Images` ou `~/Pictures`) et **Système** (`/usr/share/backgrounds`, `/usr/share/wallpapers`, `/usr/local/share/backgrounds`). Chaque source affiche son nombre d'images.
+- **Adaptation de l'image à l'écran** : liste déroulante des modes GNOME (`picture-options`) : Zoom (remplir l'écran), Mise à l'échelle, Étiré, Centré, Étendu sur les écrans, Mosaïque. Le mode est appliqué avec le fond d'écran et enregistré dans les presets.
+- **Langue de l'application** : français et anglais, choix dans Configurer → Paramètres → Langue. L'application propose de redémarrer pour appliquer la langue. La langue est enregistrée dans la configuration et dans les presets.
+
+### Modifié
+- Page **Installés** : la barre horizontale de catégories est remplacée par une **barre latérale** à gauche (Tout, Thème GTK, Thème GNOME Shell, Icônes, Curseurs, Fond d'écran, Extension GNOME) avec le nombre d'éléments par catégorie.
+
 ## [0.1.7] - 2026-12-22
 
 ### Ajouté

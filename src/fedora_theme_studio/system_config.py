@@ -14,6 +14,15 @@ USER_THEME_EXTENSION = "user-theme@gnome-shell-extensions.gcampax.github.com"
 
 SCHEMA_INTERFACE = "org.gnome.desktop.interface"
 SCHEMA_BACKGROUND = "org.gnome.desktop.background"
+WALLPAPER_OPTIONS: tuple[tuple[str, str], ...] = (
+    ("zoom", "Zoom (remplir l'écran)"),
+    ("scaled", "Mise à l'échelle"),
+    ("stretched", "Étiré"),
+    ("centered", "Centré"),
+    ("spanned", "Étendu sur les écrans"),
+    ("wallpaper", "Mosaïque"),
+)
+WALLPAPER_OPTION_KEYS = tuple(key for key, _label in WALLPAPER_OPTIONS)
 SCHEMA_SCREENSAVER = "org.gnome.desktop.screensaver"
 SCHEMA_USER_THEME = "org.gnome.shell.extensions.user-theme"
 SCHEMA_WM = "org.gnome.desktop.wm.preferences"
@@ -41,6 +50,7 @@ class CurrentSettings:
     icons: str = ""
     cursors: str = ""
     wallpaper: str = ""
+    wallpaper_options: str = ""
     fonts: dict[str, str] = field(default_factory=dict)
     enabled_extensions: set[str] = field(default_factory=set)
 
@@ -131,6 +141,7 @@ def read_current(runner: Runner = _default_runner) -> CurrentSettings:
         icons=_gsettings_get(SCHEMA_INTERFACE, "icon-theme", runner),
         cursors=_gsettings_get(SCHEMA_INTERFACE, "cursor-theme", runner),
         wallpaper=_gsettings_get(SCHEMA_BACKGROUND, "picture-uri", runner),
+        wallpaper_options=_gsettings_get(SCHEMA_BACKGROUND, "picture-options", runner),
     )
     result = _run(["gnome-extensions", "list", "--enabled"], runner)
     if result is not None and result.returncode == 0:
@@ -197,7 +208,7 @@ def apply_cursor_theme(name: str, runner: Runner = _default_runner) -> CommandRe
     return result if not result.ok else CommandResult(True, f"Curseurs « {name} » appliqués.")
 
 
-def apply_wallpaper(path_or_uri: str, runner: Runner = _default_runner) -> CommandResult:
+def apply_wallpaper(path_or_uri: str, runner: Runner = _default_runner, options: str | None = None) -> CommandResult:
     if path_or_uri.startswith("file://") or "://" in path_or_uri:
         uri = path_or_uri
     else:
@@ -207,7 +218,13 @@ def apply_wallpaper(path_or_uri: str, runner: Runner = _default_runner) -> Comma
         return first
     _gsettings_set(SCHEMA_BACKGROUND, "picture-uri-dark", uri, runner)
     _gsettings_set(SCHEMA_SCREENSAVER, "picture-uri", uri, runner)
-    return CommandResult(True, "Fond d'écran appliqué.")
+    if options in WALLPAPER_OPTION_KEYS:
+        _gsettings_set(SCHEMA_BACKGROUND, "picture-options", str(options), runner)
+    message = "Fond d'écran appliqué."
+    if options in WALLPAPER_OPTION_KEYS:
+        label = dict(WALLPAPER_OPTIONS).get(str(options), str(options))
+        message = f"Fond d'écran appliqué ({label})."
+    return CommandResult(True, message)
 
 
 def preview_uri(path_or_uri: str) -> str:
@@ -219,7 +236,7 @@ def preview_uri(path_or_uri: str) -> str:
     return path_or_uri
 
 
-def apply_setting(kind: str, value: str, runner: Runner = _default_runner) -> CommandResult:
+def apply_setting(kind: str, value: str, runner: Runner = _default_runner, options: str | None = None) -> CommandResult:
     if kind == "gtk":
         return apply_gtk_theme(value, runner)
     if kind == "shell":
@@ -229,7 +246,7 @@ def apply_setting(kind: str, value: str, runner: Runner = _default_runner) -> Co
     if kind == "cursors":
         return apply_cursor_theme(value, runner)
     if kind == "wallpapers":
-        return apply_wallpaper(value, runner)
+        return apply_wallpaper(value, runner, options)
     return CommandResult(False, f"Type inconnu : {kind}")
 
 

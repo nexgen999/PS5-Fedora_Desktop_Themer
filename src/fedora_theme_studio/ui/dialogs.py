@@ -13,6 +13,7 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from .. import __app_name__, __version__, installer  # noqa: E402
 from ..api import format_downloads, format_size, item_downloads, item_previews, item_summary  # noqa: E402
+from ..i18n import tr  # noqa: E402
 from ..config import GITHUB_REPO, KIND_LABELS, WEBSITE  # noqa: E402
 from ..updater import read_changelog  # noqa: E402
 from .widgets import (  # noqa: E402
@@ -30,7 +31,7 @@ from .widgets import (  # noqa: E402
 def confirm_uninstall(parent: Gtk.Widget, item_name: str, on_confirm: Callable[[], None]) -> None:
     dialog = Adw.AlertDialog(
         heading=f"Désinstaller « {item_name} » ?",
-        body="Les fichiers installés par Fedora Theme Studio seront supprimés de votre dossier personnel.",
+        body=tr("Les fichiers installés par Fedora Theme Studio seront supprimés de votre dossier personnel."),
     )
     dialog.add_response("cancel", "Annuler")
     dialog.add_response("uninstall", "Désinstaller")
@@ -213,7 +214,7 @@ class ItemView(Adw.Bin):
         header = Adw.HeaderBar()
         if on_back is not None:
             back_button = make_button("Retour", "go-previous-symbolic", css=("flat",))
-            back_button.set_tooltip_text("Retour à la liste")
+            back_button.set_tooltip_text(tr("Retour à la liste"))
             back_button.connect("clicked", lambda *_: on_back())
             header.pack_start(back_button)
         self.title_widget = Adw.WindowTitle(
@@ -330,7 +331,7 @@ class ItemView(Adw.Bin):
         actions.append(self.install_button)
         actions.append(self.uninstall_button)
         self.configure_button = make_button("Configurer", "emblem-system-symbolic", css=("pill",))
-        self.configure_button.set_tooltip_text("Ouvrir la page Configurer pour cet élément")
+        self.configure_button.set_tooltip_text(tr("Ouvrir la page Configurer pour cet élément"))
         self.configure_button.connect("clicked", self._on_configure)
         self.configure_button.set_visible(self.kind in {"gtk", "shell", "icons", "cursors", "wallpapers", "extensions"})
         actions.append(self.configure_button)

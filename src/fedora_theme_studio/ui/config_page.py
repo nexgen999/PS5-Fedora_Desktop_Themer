@@ -12,8 +12,10 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
 from .. import presets, system_config  # noqa: E402
+from ..i18n import LANGUAGES, get_language, set_language  # noqa: E402
+from ..i18n import tr  # noqa: E402
 from ..config import KIND_ICONS  # noqa: E402
-from ..scanner import FoundItem, default_items, scan_installed  # noqa: E402
+from ..scanner import FoundItem, default_items, scan_installed, scan_wallpapers  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
 
 
@@ -99,7 +101,7 @@ class _BasePane(Gtk.Box):
         self.current_label = make_label("Actuel : …", css=("current-pill",))
         self.current_label.set_valign(Gtk.Align.START)
         self.current_label.set_wrap(False)
-        self.current_label.set_tooltip_text("Réglage actuel de GNOME")
+        self.current_label.set_tooltip_text(tr("Réglage actuel de GNOME"))
         head.append(self.current_label)
         self.append(head)
 
@@ -262,21 +264,38 @@ class ChoicePane(_BasePane):
 
 
 class WallpaperPane(_BasePane):
-    """Fonds d'écran : grille de vignettes défilante et grand aperçu en dessous."""
+    """Fonds d'écran : sources (Mes fonds, Mes images, Système), vignettes, aperçu et adaptation à l'écran."""
 
-    MAX_WALLPAPERS = 60
+    SOURCES = (("local", "Mes fonds"), ("pictures", "Mes images"), ("system", "Système"))
 
     def __init__(self, page: "ConfigPage") -> None:
         super().__init__(
             page,
             "wallpapers",
             "Fond d'écran",
-            "Cliquez sur une image puis sur « Appliquer le fond d'écran ».",
+            "Choisissez une source, cliquez sur une image, réglez l'adaptation à l'écran puis cliquez sur « Appliquer le fond d'écran ».",
             "image-x-generic-symbolic",
         )
+        self._sources: dict[str, list[FoundItem]] = {"local": [], "pictures": [], "system": []}
+        self._source = "local"
         self._items: list[FoundItem] = []
         self._selected: FoundItem | None = None
         self._buttons: dict[str, Gtk.Button] = {}
+        self._updating_sources = False
+        self._current_path = ""
+
+        # Choix de la source
+        self.source_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.source_box.add_css_class("category-filters")
+        self.source_box.set_halign(Gtk.Align.START)
+        self._source_buttons: dict[str, Gtk.ToggleButton] = {}
+        for key, label in self.SOURCES:
+            button = Gtk.ToggleButton(label=label)
+            button.add_css_class("category-chip")
+            button.connect("toggled", self._on_source_toggled, key)
+            self.source_box.append(button)
+            self._source_buttons[key] = button
+        self.append(self.source_box)
 
         self.flowbox = Gtk.FlowBox()
         self.flowbox.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -299,21 +318,19 @@ class WallpaperPane(_BasePane):
         scroller.add_css_class("config-list-scroll")
         self.append(scroller)
 
-        self.empty_label = make_label(
-            "Aucun fond d'écran trouvé dans ~/.local/share/backgrounds.", css=("dim-label",), wrap=True
-        )
+        self.empty_label = make_label("Aucun fond d'écran dans cette source.", css=("dim-label",), wrap=True)
         self.empty_label.set_visible(False)
         self.append(self.empty_label)
 
         self.preview_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.preview_card.add_css_class("preview-card")
         self.preview_picture = Gtk.Picture()
-        self.preview_frame = _make_preview_frame(self.preview_picture, 190)
+        self.preview_frame = _make_preview_frame(self.preview_picture, 170)
         self.preview_frame.set_visible(False)
         self.preview_placeholder = make_label(
             "Cliquez sur une vignette pour voir l'aperçu.", css=("dim-label", "caption"), justify="center", xalign=0.5
         )
-        self.preview_placeholder.set_size_request(-1, 190)
+        self.preview_placeholder.set_size_request(-1, 170)
         self.preview_placeholder.set_valign(Gtk.Align.CENTER)
         self.preview_placeholder.set_vexpand(False)
         self.preview_card.append(self.preview_frame)
@@ -322,15 +339,59 @@ class WallpaperPane(_BasePane):
         self.preview_card.append(self.preview_caption)
         self.append(self.preview_card)
 
+        # Adaptation de l'image à l'écran (gsettings picture-options)
+        options_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        options_row.add_css_class("wallpaper-options")
+        options_row.append(make_label("Adapter l'image à l'écran", css=("heading",)))
+        self.options_keys = [key for key, _label in system_config.WALLPAPER_OPTIONS]
+        _option_labels = [label for _key, label in system_config.WALLPAPER_OPTIONS]
+        self.options_dropdown = Gtk.DropDown.new_from_strings(_option_labels)
+        self.options_dropdown.set_hexpand(True)
+        self.options_dropdown.set_halign(Gtk.Align.END)
+        self.options_dropdown.set_valign(Gtk.Align.CENTER)
+        self.options_dropdown.set_tooltip_text(tr("Mode d'affichage du fond d'écran (zoom, étiré, centré…)"))
+        options_row.append(self.options_dropdown)
+        self.append(options_row)
+
         self.append(self._action_row("Appliquer le fond d'écran"))
         self.apply_button.connect("clicked", self._on_apply)
 
-    def set_data(self, items: list[FoundItem], current: str) -> None:
-        self._items = items[: self.MAX_WALLPAPERS]
+    # -- sources ------------------------------------------------------------
+    def _on_source_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
+        if self._updating_sources:
+            return
+        if not button.get_active():
+            if self._source == key:
+                button.set_active(True)
+            return
+        if self._source == key:
+            return
+        self._source = key
+        self._updating_sources = True
+        try:
+            for other_key, other in self._source_buttons.items():
+                if other_key != key and other.get_active():
+                    other.set_active(False)
+        finally:
+            self._updating_sources = False
+        self._show_source()
+
+    def _update_source_labels(self) -> None:
+        for key, base_label in self.SOURCES:
+            button = self._source_buttons.get(key)
+            if button is not None:
+                button.set_label(f"{base_label} ({len(self._sources.get(key, []))})")
+
+    def _show_source(self) -> None:
+        self._updating_sources = True
+        try:
+            for key, button in self._source_buttons.items():
+                button.set_active(key == self._source)
+        finally:
+            self._updating_sources = False
+        self._items = list(self._sources.get(self._source, []))
         self._buttons.clear()
         self._selected = None
-        current_path = system_config.preview_uri(current) if current else ""
-        self.set_current(Path(current_path).name if current_path else "inconnu")
         while True:
             child = self.flowbox.get_first_child()
             if child is None:
@@ -344,7 +405,7 @@ class WallpaperPane(_BasePane):
             button = Gtk.Button()
             button.add_css_class("flat")
             button.add_css_class("wallpaper-button")
-            button.set_tooltip_text(item.name)
+            button.set_tooltip_text(f"{item.name} · {item.detail}")
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             picture = Gtk.Picture()
             picture.set_content_fit(Gtk.ContentFit.COVER)
@@ -359,8 +420,26 @@ class WallpaperPane(_BasePane):
             button.connect("clicked", self._on_pick, item, button)
             self._buttons[item.path] = button
             self.flowbox.append(button)
-            if current_path and Path(current_path).resolve() == Path(item.path).resolve():
+            if self._current_path and Path(self._current_path).resolve() == Path(item.path).resolve():
                 self._mark_selected(item, button)
+
+    # -- données ------------------------------------------------------------
+    def set_data(self, sources: dict[str, list[FoundItem]], current: str, options: str = "") -> None:
+        self._sources = {key: list(sources.get(key, [])) for key, _label in self.SOURCES}
+        self._current_path = system_config.preview_uri(current) if current else ""
+        self.set_current(
+            f"{Path(self._current_path).name} ({options})" if self._current_path and options else (Path(self._current_path).name if self._current_path else "inconnu")
+        )
+        if options in self.options_keys:
+            self.options_dropdown.set_selected(self.options_keys.index(options))
+        self._update_source_labels()
+        # Si le fond actuel est dans une autre source, l'afficher directement
+        if self._current_path:
+            for key, _label in self.SOURCES:
+                if any(Path(it.path).resolve() == Path(self._current_path).resolve() for it in self._sources.get(key, [])):
+                    self._source = key
+                    break
+        self._show_source()
 
     def _mark_selected(self, item: FoundItem, button: Gtk.Button) -> None:
         for other in self._buttons.values():
@@ -380,30 +459,41 @@ class WallpaperPane(_BasePane):
         has_picture = _set_picture(self.preview_picture, item.preview or item.path)
         self.preview_frame.set_visible(has_picture)
         self.preview_placeholder.set_visible(not has_picture)
-        self.preview_caption.set_text(item.name)
+        self.preview_caption.set_text(f"{item.name} · {item.detail}" if item.detail else item.name)
 
     def _on_pick(self, _button, item: FoundItem, button: Gtk.Button) -> None:
         self.status_label.set_text("")
         self._mark_selected(item, button)
 
     def select_value(self, value: str) -> bool:
-        for item in self._items:
-            if item.path == value or item.name == value:
-                button = self._buttons.get(item.path)
-                if button is not None:
-                    self._mark_selected(item, button)
-                    return True
+        for key, _label in self.SOURCES:
+            for item in self._sources.get(key, []):
+                if item.path == value or item.name == value:
+                    if key != self._source:
+                        self._source = key
+                        self._show_source()
+                    button = self._buttons.get(item.path)
+                    if button is not None:
+                        self._mark_selected(item, button)
+                        return True
         return False
+
+    def _selected_options(self) -> str:
+        index = self.options_dropdown.get_selected()
+        if 0 <= index < len(self.options_keys):
+            return self.options_keys[index]
+        return "zoom"
 
     def _on_apply(self, *_args) -> None:
         if self._selected is None:
             return
         item = self._selected
+        options = self._selected_options()
         self.apply_button.set_sensitive(False)
-        self.page.window.journal.append(f"Application du fond d'écran « {item.name} »…")
+        self.page.window.journal.append(f"Application du fond d'écran « {item.name} » ({options})…")
 
         def work():
-            return system_config.apply_setting("wallpapers", item.path)
+            return system_config.apply_wallpaper(item.path, options=options)
 
         run_async(work, lambda result: self._on_applied(item, result), self._on_error)
 
@@ -575,15 +665,28 @@ class SettingsPane(Gtk.Box):
         head.append(titles)
         content.append(head)
 
+        # 0. Langue de l'application
+        content.append(make_label(tr("Langue"), css=("heading",)))
+        language_list = Gtk.ListBox()
+        language_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        language_list.add_css_class("boxed-list")
+        self.language_row = Adw.ComboRow()
+        self.language_row.set_title(str(tr("Langue de l'application")))
+        self.language_row.set_subtitle(str(tr("Langue de l'interface. L'application redémarre pour appliquer le changement.")))
+        self.language_row.set_model(Gtk.StringList.new([label for _code, label in LANGUAGES]))
+        self.language_row.connect("notify::selected", self._on_language_changed)
+        language_list.append(self.language_row)
+        content.append(language_list)
+
         # 1. Affichage des fiches
         content.append(make_label("Affichage des fiches", css=("heading",)))
         display_list = Gtk.ListBox()
         display_list.set_selection_mode(Gtk.SelectionMode.NONE)
         display_list.add_css_class("boxed-list")
         self.view_row = Adw.ComboRow()
-        self.view_row.set_title("Ouvrir les fiches d'éléments en")
-        self.view_row.set_subtitle("Plein écran dans la fenêtre (avec bouton Retour) ou popup")
-        self.view_row.set_model(Gtk.StringList.new(["Dans la fenêtre", "Popup"]))
+        self.view_row.set_title(tr("Ouvrir les fiches d'éléments en"))
+        self.view_row.set_subtitle(tr("Plein écran dans la fenêtre (avec bouton Retour) ou popup"))
+        self.view_row.set_model(Gtk.StringList.new([str(tr("Dans la fenêtre")), str(tr("Popup"))]))
         self.view_row.connect("notify::selected", self._on_view_mode_changed)
         display_list.append(self.view_row)
         content.append(display_list)
@@ -594,16 +697,16 @@ class SettingsPane(Gtk.Box):
         titlebar_list.set_selection_mode(Gtk.SelectionMode.NONE)
         titlebar_list.add_css_class("boxed-list")
         self.minimize_row = Adw.SwitchRow()
-        self.minimize_row.set_title("Afficher le bouton Réduire")
+        self.minimize_row.set_title(tr("Afficher le bouton Réduire"))
         self.minimize_row.connect("notify::active", self._on_titlebar_changed)
         titlebar_list.append(self.minimize_row)
         self.maximize_row = Adw.SwitchRow()
-        self.maximize_row.set_title("Afficher le bouton Maximiser")
+        self.maximize_row.set_title(tr("Afficher le bouton Maximiser"))
         self.maximize_row.connect("notify::active", self._on_titlebar_changed)
         titlebar_list.append(self.maximize_row)
         self.left_row = Adw.SwitchRow()
-        self.left_row.set_title("Placer les boutons à gauche")
-        self.left_row.set_subtitle("Désactivé : les boutons sont à droite")
+        self.left_row.set_title(tr("Placer les boutons à gauche"))
+        self.left_row.set_subtitle(tr("Désactivé : les boutons sont à droite"))
         self.left_row.connect("notify::active", self._on_titlebar_changed)
         titlebar_list.append(self.left_row)
         content.append(titlebar_list)
@@ -623,7 +726,7 @@ class SettingsPane(Gtk.Box):
         fonts_list.add_css_class("boxed-list")
         for kind, label in self.FONT_LABELS:
             row = Adw.ActionRow()
-            row.set_title(label)
+            row.set_title(str(tr(label)))
             row.set_title_lines(1)
             button = make_button("Choisir…", "font-x-generic-symbolic", css=("flat",))
             button.set_valign(Gtk.Align.CENTER)
@@ -659,12 +762,45 @@ class SettingsPane(Gtk.Box):
         config = self.page.window.config
         self._updating = True
         try:
+            self.language_row.set_selected(1 if config.language == "en" else 0)
             self.view_row.set_selected(1 if config.detail_view == "popup" else 0)
             self.minimize_row.set_active(bool(config.titlebar_minimize))
             self.maximize_row.set_active(bool(config.titlebar_maximize))
             self.left_row.set_active(bool(config.titlebar_buttons_left))
         finally:
             self._updating = False
+
+    def _on_language_changed(self, row, _pspec) -> None:
+        if self._updating:
+            return
+        config = self.page.window.config
+        language = "en" if row.get_selected() == 1 else "fr"
+        if language == config.language:
+            return
+        config.language = language
+        self.page.window.save_config()
+        set_language(language)
+        dialog = Adw.AlertDialog(
+            heading=str(tr("La langue a changé")),
+            body=str(tr("Redémarrer maintenant pour appliquer la nouvelle langue ?")),
+        )
+        dialog.add_response("later", str(tr("Plus tard")))
+        dialog.add_response("restart", str(tr("Redémarrer")))
+        dialog.set_response_appearance("restart", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_close_response("later")
+        dialog.set_default_response("restart")
+
+        def on_response(_dialog, response: str) -> None:
+            if response == "restart":
+                GLib.timeout_add(150, self.page.window.restart_application)
+            else:
+                self.page.window.toast(str(tr("La langue sera appliquée au prochain démarrage.")))
+                self.page.window.journal.append(
+                    "Langue de l'interface : " + ("English" if language == "en" else "Français")
+                )
+
+        dialog.connect("response", on_response)
+        dialog.present(self.page.window)
 
     def _on_view_mode_changed(self, row, _pspec) -> None:
         if self._updating:
@@ -699,7 +835,7 @@ class SettingsPane(Gtk.Box):
             button.set_tooltip_text(f"{value} — cliquer pour modifier")
         row = self._font_rows.get(kind)
         if row is not None:
-            row.set_subtitle(value or "Police non définie")
+            row.set_subtitle(value or str(tr("Police non définie")))
 
     def set_data(self, fonts: dict[str, str]) -> None:
         if not fonts:
@@ -920,13 +1056,13 @@ class PresetsPane(Gtk.Box):
             row.add_suffix(apply_button)
 
             export_button = make_button("", "document-send-symbolic", css=("flat",))
-            export_button.set_tooltip_text("Exporter ce preset en JSON")
+            export_button.set_tooltip_text(tr("Exporter ce preset en JSON"))
             export_button.set_valign(Gtk.Align.CENTER)
             export_button.connect("clicked", lambda _b, p=preset: self._export_saved(p))
             row.add_suffix(export_button)
 
             delete_button = make_button("", "user-trash-symbolic", css=("flat",))
-            delete_button.set_tooltip_text("Supprimer ce preset")
+            delete_button.set_tooltip_text(tr("Supprimer ce preset"))
             delete_button.set_valign(Gtk.Align.CENTER)
             delete_button.connect("clicked", lambda _b, p=preset: self._ask_delete(p))
             row.add_suffix(delete_button)
@@ -976,8 +1112,8 @@ class PresetsPane(Gtk.Box):
         if self._busy:
             return
         dialog = Adw.AlertDialog(
-            heading="Enregistrer le preset",
-            body="Donnez un nom à ce preset. Il sera enregistré dans votre dossier de configuration.",
+            heading=tr("Enregistrer le preset"),
+            body=tr("Donnez un nom à ce preset. Il sera enregistré dans votre dossier de configuration."),
         )
         entry = Gtk.Entry()
         entry.set_text("Mon thème")
@@ -1018,7 +1154,7 @@ class PresetsPane(Gtk.Box):
     # -- export JSON --------------------------------------------------------
     def _export_saved(self, preset: dict[str, Any]) -> None:
         dialog = Gtk.FileDialog()
-        dialog.set_title("Exporter le preset")
+        dialog.set_title(tr("Exporter le preset"))
         dialog.set_initial_name(f"{preset.get('name') or 'preset'}.json")
         file_filter = Gtk.FileFilter()
         file_filter.set_name("Preset JSON (*.json)")
@@ -1064,7 +1200,7 @@ class PresetsPane(Gtk.Box):
         if self._busy:
             return
         dialog = Gtk.FileDialog()
-        dialog.set_title("Sauvegarder le thème complet")
+        dialog.set_title(tr("Sauvegarder le thème complet"))
         stamp = GLib.DateTime.new_now_local().format("%Y%m%d-%H%M")
         dialog.set_initial_name(f"fedora-theme-studio-backup-{stamp}.zip")
         file_filter = Gtk.FileFilter()
@@ -1109,7 +1245,7 @@ class PresetsPane(Gtk.Box):
         if self._busy:
             return
         dialog = Gtk.FileDialog()
-        dialog.set_title("Importer un preset ou une sauvegarde")
+        dialog.set_title(tr("Importer un preset ou une sauvegarde"))
         filters = Gio.ListStore.new(Gtk.FileFilter)
         all_filter = Gtk.FileFilter()
         all_filter.set_name("Presets et sauvegardes (*.json, *.zip)")
@@ -1171,7 +1307,7 @@ class PresetsPane(Gtk.Box):
     def _ask_delete(self, preset: dict[str, Any]) -> None:
         dialog = Adw.AlertDialog(
             heading=f"Supprimer le preset « {preset.get('name')} » ?",
-            body="Le fichier de ce preset sera supprimé de votre dossier de configuration.",
+            body=tr("Le fichier de ce preset sera supprimé de votre dossier de configuration."),
         )
         dialog.add_response("cancel", "Annuler")
         dialog.add_response("delete", "Supprimer")
@@ -1245,7 +1381,7 @@ class _ConfigSidebar(Gtk.Box):
         footer.append(separator)
         self.folder_button = make_button("Ouvrir le dossier", "folder-open-symbolic", css=("flat",))
         self.folder_button.set_halign(Gtk.Align.FILL)
-        self.folder_button.set_tooltip_text("Ouvrir le dossier GNOME de la catégorie dans le gestionnaire de fichiers")
+        self.folder_button.set_tooltip_text(tr("Ouvrir le dossier GNOME de la catégorie dans le gestionnaire de fichiers"))
         self.folder_button.connect("clicked", lambda *_: page.open_current_folder())
         footer.append(self.folder_button)
         refresh_button = make_button("Actualiser", "view-refresh-symbolic", css=("flat",))
@@ -1317,7 +1453,7 @@ class ConfigPage(Gtk.Box):
         self._pending_selection: tuple[str, Any] | None = None
         self._current_kind = "gtk"
 
-        sidebar_entries = [(kind, title, icon) for kind, title, _hint, icon in self.SECTIONS]
+        sidebar_entries = [(kind, str(tr(title)), icon) for kind, title, _hint, icon in self.SECTIONS]
         self.sidebar = _ConfigSidebar(self, sidebar_entries)
         self.append(self.sidebar)
 
@@ -1327,7 +1463,8 @@ class ConfigPage(Gtk.Box):
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(120)
 
-        for kind, title, hint, icon_name in self.SECTIONS:
+        for kind, raw_title, raw_hint, icon_name in self.SECTIONS:
+            title, hint = str(tr(raw_title)), str(tr(raw_hint))
             if kind == "wallpapers":
                 pane: Any = WallpaperPane(self)
                 self.wallpaper_pane = pane
@@ -1386,7 +1523,9 @@ class ConfigPage(Gtk.Box):
         for kind, pane in self.choice_panes.items():
             pane.set_data(defaults.get(kind, []) + [it for it in items if it.kind == kind], values.get(kind, ""))
         if self.wallpaper_pane is not None:
-            self.wallpaper_pane.set_data([it for it in items if it.kind == "wallpapers"], current.wallpaper)
+            self.wallpaper_pane.set_data(
+                scan_wallpapers(self.paths), current.wallpaper, current.wallpaper_options or "zoom"
+            )
         if self.extensions_pane is not None:
             self.extensions_pane.set_data([it for it in items if it.kind == "extensions"], current.enabled_extensions)
         if self.settings_pane is not None:

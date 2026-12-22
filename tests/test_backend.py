@@ -542,7 +542,7 @@ class UpdaterTests(unittest.TestCase):
             system_config.apply_fonts = lambda fonts, runner=None: (  # type: ignore[assignment]
                 calls.append(("fonts", dict(fonts))) or system_config.CommandResult(True, "polices ok")
             )
-            system_config.apply_wallpaper = lambda value, runner=None: (  # type: ignore[assignment]
+            system_config.apply_wallpaper = lambda value, runner=None, options=None: (  # type: ignore[assignment]
                 calls.append(("wallpapers", value)) or system_config.CommandResult(True, "fond ok")
             )
             system_config.set_extension_enabled = lambda uuid, enabled, runner=None: (  # type: ignore[assignment]
@@ -613,6 +613,78 @@ class UpdaterTests(unittest.TestCase):
             finally:
                 for name, original in originals.items():
                     setattr(system_config, name, original)
+
+    def test_wallpaper_options_and_sources(self) -> None:
+        from fedora_theme_studio import scanner, system_config
+
+        commands: list[list[str]] = []
+
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        def runner(cmd, **_kwargs):
+            commands.append(list(cmd))
+            return Result()
+
+        result = system_config.apply_wallpaper("/home/ps5/beach.jpg", runner, options="scaled")
+        self.assertTrue(result.ok)
+        self.assertTrue(any("picture-options" in " ".join(c) and "scaled" in " ".join(c) for c in commands))
+        self.assertTrue(any("picture-uri-dark" in " ".join(c) for c in commands))
+        commands.clear()
+        result = system_config.apply_setting("wallpapers", "/home/ps5/beach.jpg", runner, "stretched")
+        self.assertTrue(result.ok)
+        self.assertTrue(any("picture-options" in " ".join(c) and "stretched" in " ".join(c) for c in commands))
+        commands.clear()
+        system_config.apply_wallpaper("/home/ps5/beach.jpg", runner)
+        self.assertFalse(any("picture-options" in " ".join(c) for c in commands))
+        self.assertEqual([key for key, _label in system_config.WALLPAPER_OPTIONS][:2], ["zoom", "scaled"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            paths = AppPaths(data_dir=base / "data", config_dir=base / "config", cache_dir=base / "cache")
+            local_img = paths.backgrounds_dir / "local.jpg"
+            local_img.parent.mkdir(parents=True, exist_ok=True)
+            local_img.write_bytes(b"jpg")
+            pictures = base / "Images"
+            pictures.mkdir()
+            (pictures / "photo.png").write_bytes(b"png")
+            (pictures / "notes.txt").write_text("x", encoding="utf-8")
+            system = base / "sysbg"
+            (system / "wallpapers").mkdir(parents=True)
+            (system / "wallpapers" / "fedora.png").write_bytes(b"png")
+            originals = (scanner.user_pictures_dir, scanner.system_wallpaper_dirs)
+            scanner.user_pictures_dir = lambda: pictures  # type: ignore[assignment]
+            scanner.system_wallpaper_dirs = lambda: [system / "wallpapers"]  # type: ignore[assignment]
+            try:
+                sources = scanner.scan_wallpapers(paths)
+            finally:
+                scanner.user_pictures_dir, scanner.system_wallpaper_dirs = originals
+            self.assertEqual(sorted(sources.keys()), ["local", "pictures", "system"])
+            self.assertEqual([it.name for it in sources["local"]], ["local.jpg"])
+            self.assertEqual([it.name for it in sources["pictures"]], ["photo.png"])
+            self.assertEqual([it.name for it in sources["system"]], ["fedora.png"])
+            self.assertEqual(sources["pictures"][0].kind, "wallpapers")
+
+    def test_language_config_and_translation(self) -> None:
+        from fedora_theme_studio import i18n
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            paths = AppPaths(data_dir=base / "data", config_dir=base / "config", cache_dir=base / "cache")
+            config = AppConfig(language="en")
+            config.save(paths)
+            loaded = AppConfig.load(paths)
+            self.assertEqual(loaded.language, "en")
+            config_bad = AppConfig()
+            self.assertEqual(config_bad.language, "fr")
+            i18n.set_language("en")
+            self.assertEqual(i18n.tr("Parcourir"), "Browse")
+            self.assertEqual(i18n.tr("Installés"), "Installed")
+            i18n.set_language("fr")
+            self.assertEqual(i18n.tr("Parcourir"), "Parcourir")
+            self.assertEqual(len(i18n.LANGUAGES), 2)
 
     def test_asset_contains_minimal_files(self) -> None:
         """L'archive de release ne doit contenir que le code nécessaire."""

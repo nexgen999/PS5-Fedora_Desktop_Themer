@@ -14,8 +14,15 @@ from gi.repository import Adw, Gtk  # noqa: E402
 
 from .. import installer  # noqa: E402
 from ..config import CATEGORIES, KIND_ICONS, KIND_LABELS  # noqa: E402
+from ..i18n import tr  # noqa: E402
 from ..scanner import FoundItem, remove_unmanaged, scan_installed  # noqa: E402
 from .widgets import make_button, make_label, run_async  # noqa: E402
+
+EMPTY_DESCRIPTION = (
+    "Aucun thème, jeu d'icônes, curseur, fond d'écran ou extension n'a été trouvé dans "
+    "vos dossiers GNOME (~/.local/share/themes, icons, backgrounds, gnome-shell/extensions). "
+    "Parcourez les thèmes puis cliquez sur « Installer »."
+)
 
 
 def _format_date(iso: str) -> str:
@@ -33,6 +40,8 @@ class InstalledPage(Gtk.Box):
         self.set_hexpand(True)
         self._filter = "all"
         self._items: list[FoundItem] = []
+        self._nav_rows: dict[str, Gtk.ListBoxRow] = {}
+        self._updating_nav = False
 
         self.stack = Gtk.Stack()
         self.stack.set_vexpand(True)
@@ -40,10 +49,8 @@ class InstalledPage(Gtk.Box):
         self.append(self.stack)
 
         self.empty_page = Adw.StatusPage(
-            title="Aucun élément trouvé",
-            description="Aucun thème, jeu d'icônes, curseur, fond d'écran ou extension n'a été trouvé dans "
-            "vos dossiers GNOME (~/.local/share/themes, icons, backgrounds, gnome-shell/extensions). "
-            "Parcourez les thèmes puis cliquez sur « Installer ».",
+            title=tr("Aucun élément trouvé"),
+            description=tr(EMPTY_DESCRIPTION),
             icon_name="folder-download-symbolic",
         )
         browse_button = make_button("Parcourir les thèmes", "system-search-symbolic", css=("pill", "suggested-action"))
@@ -52,104 +59,121 @@ class InstalledPage(Gtk.Box):
         self.empty_page.set_child(browse_button)
         self.stack.add_named(self.empty_page, "empty")
 
+        # Page avec barre latérale des catégories + liste à droite
+        page_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        page_box.set_vexpand(True)
+        page_box.set_hexpand(True)
+
+        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        sidebar.add_css_class("config-sidebar")
+        sidebar.add_css_class("installed-sidebar")
+        sidebar.set_size_request(228, -1)
+
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        titles.set_margin_top(18)
+        titles.set_margin_bottom(10)
+        titles.set_margin_start(16)
+        titles.set_margin_end(12)
+        titles.append(make_label("Installés", css=("title-1",)))
+        self.summary_label = make_label("", css=("dim-label", "caption"), wrap=True)
+        titles.append(self.summary_label)
+        sidebar.append(titles)
+
+        self.nav_list = Gtk.ListBox()
+        self.nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.nav_list.add_css_class("config-nav")
+        self.nav_list.connect("row-selected", self._on_nav_selected)
+        sidebar.append(self.nav_list)
+        page_box.append(sidebar)
+
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(940)
+        clamp.set_maximum_size(900)
         clamp.set_margin_top(20)
         clamp.set_margin_bottom(28)
         clamp.set_margin_start(16)
         clamp.set_margin_end(16)
-
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-
-        # En-tête de la page
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        head_titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        head_titles.set_hexpand(True)
-        head_titles.append(make_label("Installés", css=("title-1",)))
-        self.summary_label = make_label("", css=("dim-label", "caption"), wrap=True)
-        head_titles.append(self.summary_label)
-        header.append(head_titles)
-        root.append(header)
-
-        # Filtres par catégorie (reconstruits à chaque actualisation)
-        self.filters_scroller = Gtk.ScrolledWindow()
-        self.filters_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-        self.filters_scroller.set_propagate_natural_height(True)
-        self.filters_scroller.set_hexpand(True)
-        self.filters_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.filters_box.add_css_class("category-filters")
-        self.filters_scroller.set_child(self.filters_box)
-        root.append(self.filters_scroller)
-        self._filter_buttons: dict[str, Gtk.ToggleButton] = {}
-        self._updating_filters = False
-
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
-        root.append(self.list_box)
-
-        clamp.set_child(root)
+        clamp.set_child(self.list_box)
         scroller.set_child(clamp)
-        self.stack.add_named(scroller, "list")
+        page_box.append(scroller)
 
+        self.data_dir_label = make_label(
+            f"Dossier de données : {self.window.paths.data_dir}", css=("dim-label", "caption"), wrap=True, selectable=True
+        )
+        self.data_dir_label.set_margin_start(14)
+        self.data_dir_label.set_margin_end(10)
+        self.data_dir_label.set_margin_bottom(12)
+        sidebar.append(self.data_dir_label)
+
+        self.stack.add_named(page_box, "list")
         self.refresh()
 
-    # -- filtres ------------------------------------------------------------
+    # -- navigation ---------------------------------------------------------
     def _ordered_kinds(self, items: list[FoundItem]) -> list[str]:
         order = [c.key for c in CATEGORIES]
         present = {it.kind for it in items}
         return [k for k in order if k in present] + sorted(k for k in present if k not in order)
 
-    def _rebuild_filters(self) -> None:
-        self._updating_filters = True
+    def _make_nav_row(self, key: str, title: str, icon_name: str, count: int) -> Gtk.ListBoxRow:
+        row = Gtk.ListBoxRow()
+        row.kind = key  # type: ignore[attr-defined]
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        box.set_margin_top(9)
+        box.set_margin_bottom(9)
+        box.set_margin_start(12)
+        box.set_margin_end(10)
+        icon = Gtk.Image.new_from_icon_name(icon_name)
+        icon.set_valign(Gtk.Align.CENTER)
+        box.append(icon)
+        label = make_label(title, css=("nav-label",), ellipsize="end")
+        label.set_hexpand(True)
+        box.append(label)
+        badge = make_label(str(count), css=("count-pill", "caption"))
+        badge.set_valign(Gtk.Align.CENTER)
+        box.append(badge)
+        row.set_child(box)
+        return row
+
+    def _rebuild_nav(self) -> None:
+        self._updating_nav = True
         try:
             while True:
-                child = self.filters_box.get_first_child()
+                child = self.nav_list.get_first_child()
                 if child is None:
                     break
-                self.filters_box.remove(child)
-            self._filter_buttons.clear()
+                self.nav_list.remove(child)
+            self._nav_rows.clear()
             kinds = self._ordered_kinds(self._items)
             if self._filter != "all" and self._filter not in kinds:
                 self._filter = "all"
-            entries = [("all", f"Tout ({len(self._items)})")]
+            entries: list[tuple[str, str, str, int]] = [
+                ("all", str(tr("Tout")), "folder-symbolic", len(self._items))
+            ]
             for kind in kinds:
                 count = sum(1 for it in self._items if it.kind == kind)
-                entries.append((kind, f"{KIND_LABELS.get(kind, kind)} ({count})"))
-            for key, label in entries:
-                button = Gtk.ToggleButton(label=label)
-                button.add_css_class("category-chip")
-                button.set_active(key == self._filter)
-                button.connect("toggled", self._on_filter_toggled, key)
-                self.filters_box.append(button)
-                self._filter_buttons[key] = button
+                entries.append((kind, str(tr(KIND_LABELS.get(kind, kind))), KIND_ICONS.get(kind, "folder-symbolic"), count))
+            for key, title, icon_name, count in entries:
+                row = self._make_nav_row(key, title, icon_name, count)
+                self.nav_list.append(row)
+                self._nav_rows[key] = row
+            target = self._nav_rows.get(self._filter) or self._nav_rows.get("all")
+            if target is not None:
+                self.nav_list.select_row(target)
         finally:
-            self._updating_filters = False
+            self._updating_nav = False
 
-    def _on_filter_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
-        if self._updating_filters:
+    def _on_nav_selected(self, _listbox, row: Gtk.ListBoxRow | None) -> None:
+        if self._updating_nav or row is None:
             return
-        if not button.get_active():
-            # On garde toujours un filtre actif.
-            if self._filter == key:
-                button.set_active(True)
-            return
-        if self._filter == key:
+        key = getattr(row, "kind", "all")
+        if key == self._filter:
             return
         self._filter = key
-        self._updating_filters = True
-        try:
-            for other_key, other in self._filter_buttons.items():
-                if other_key != key and other.get_active():
-                    other.set_active(False)
-        finally:
-            self._updating_filters = False
-        self._rebuild()
-
-    def _matches_filter(self, item: FoundItem) -> bool:
-        if self._filter == "all":
-            return True
-        return item.kind == self._filter
+        self._rebuild_content()
 
     # -- données ------------------------------------------------------------
     def refresh(self) -> None:
@@ -159,16 +183,12 @@ class InstalledPage(Gtk.Box):
             self.stack.set_visible_child_name("empty")
             return
         self.stack.set_visible_child_name("list")
-        self._rebuild_filters()
         self._rebuild()
 
-    def _rebuild(self) -> None:
-        while True:
-            child = self.list_box.get_first_child()
-            if child is None:
-                break
-            self.list_box.remove(child)
+    def _matches_filter(self, item: FoundItem) -> bool:
+        return self._filter == "all" or item.kind == self._filter
 
+    def _rebuild(self) -> None:
         items = self._items
         managed = sum(1 for it in items if it.managed)
         detected = len(items) - managed
@@ -178,8 +198,17 @@ class InstalledPage(Gtk.Box):
         if detected:
             parts.append(f"{detected} détecté(s) sur le système")
         self.summary_label.set_text(" · ".join(parts))
+        self._rebuild_nav()
+        self._rebuild_content()
 
-        visible = [it for it in items if self._matches_filter(it)]
+    def _rebuild_content(self) -> None:
+        while True:
+            child = self.list_box.get_first_child()
+            if child is None:
+                break
+            self.list_box.remove(child)
+
+        visible = [it for it in self._items if self._matches_filter(it)]
         if not visible:
             empty = make_label(
                 "Aucun élément pour cette catégorie." if self._filter != "all" else "Aucun élément.", css=("dim-label",), wrap=True
@@ -188,11 +217,11 @@ class InstalledPage(Gtk.Box):
             self.list_box.append(empty)
             return
 
-        order = [c.key for c in CATEGORIES]
+        order = self._ordered_kinds(self._items)
         grouped: dict[str, list[FoundItem]] = {}
         for item in visible:
             grouped.setdefault(item.kind, []).append(item)
-        for kind in order + [k for k in grouped if k not in order]:
+        for kind in order:
             group = grouped.get(kind)
             if not group:
                 continue
@@ -204,12 +233,6 @@ class InstalledPage(Gtk.Box):
             for item in group:
                 listbox.append(self._make_row(item))
             self.list_box.append(listbox)
-
-        footer = make_label(
-            f"Dossier de données : {self.window.paths.data_dir}", css=("dim-label", "caption"), wrap=True, selectable=True
-        )
-        footer.set_margin_top(2)
-        self.list_box.append(footer)
 
     def _make_group_header(self, kind: str, count: int) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -227,13 +250,13 @@ class InstalledPage(Gtk.Box):
     def _make_row(self, item: FoundItem) -> Adw.ActionRow:
         row = Adw.ActionRow()
         row.add_css_class("installed-row")
-        row.set_title(item.name)
+        row.set_title(str(tr(item.name)))
         row.set_title_lines(2)
-        kind_label = KIND_LABELS.get(item.kind, item.kind)
+        kind_label = str(tr(KIND_LABELS.get(item.kind, item.kind)))
         if item.managed and item.installed_at:
-            line1 = f"{kind_label} · Installé le {_format_date(item.installed_at)} · {item.file_count} fichiers"
+            line1 = f"{kind_label} · {tr('Installé le')} {_format_date(item.installed_at)} · {item.file_count} {tr('fichier(s)')}"
         else:
-            line1 = f"{kind_label} · Détecté sur le système · {item.file_count} fichiers"
+            line1 = f"{kind_label} · {tr('Détecté sur le système')} · {item.file_count} {tr('fichier(s)')}"
         row.set_subtitle(f"{line1}\n{item.path}")
         row.set_subtitle_lines(2)
         row.set_subtitle_selectable(True)
@@ -253,7 +276,9 @@ class InstalledPage(Gtk.Box):
             css=("badge-installed" if item.managed else "badge-system", "caption"),
         )
         badge.set_valign(Gtk.Align.CENTER)
-        badge.set_tooltip_text("Installé par Fedora Theme Studio" if item.managed else "Détecté sur le système")
+        badge.set_tooltip_text(
+            "Installé par Fedora Theme Studio" if item.managed else "Détecté sur le système"
+        )
         row.add_suffix(badge)
 
         folder_button = make_button("", "folder-symbolic", css=("flat",))
@@ -285,8 +310,8 @@ class InstalledPage(Gtk.Box):
                 "La suppression est définitive."
             )
         dialog = Adw.AlertDialog(heading=f"Supprimer « {item.name} » ?", body=body)
-        dialog.add_response("cancel", "Annuler")
-        dialog.add_response("remove", "Supprimer")
+        dialog.add_response("cancel", tr("Annuler"))
+        dialog.add_response("remove", tr("Supprimer"))
         dialog.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_close_response("cancel")
         dialog.set_default_response("cancel")

@@ -1,4 +1,4 @@
-# Guide d'utilisation — Fedora Theme Studio 0.1.7
+# Guide d'utilisation — Fedora Theme Studio 0.1.8
 
 Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
 
@@ -75,6 +75,13 @@ La page **Installés** scanne automatiquement :
 
 Les éléments installés par l'application sont marqués « Installé le … », les autres « Détecté sur le système ».
 Chaque ligne propose **Configurer** (icône engrenage) et **Supprimer** (corbeille, avec confirmation).
+
+Dans **Configurer → Fond d'écran**, choisissez la source (**Mes fonds**, **Mes images** pour le dossier Images de l'utilisateur, ou
+**Système** pour les fonds fournis par Fedora), cliquez sur une image, choisissez le mode d'adaptation à l'écran (Zoom, Mise à
+l'échelle, Étiré, Centré, Étendu, Mosaïque) puis sur **Appliquer le fond d'écran**.
+
+La langue de l'application se règle dans **Configurer → Paramètres → Langue** (Français ou English). L'application redémarre pour
+appliquer le changement.
 
 La section **Presets et sauvegardes** de Configurer permet d'enregistrer la configuration complète (thème GTK et GNOME Shell,
 icônes, curseurs, fond d'écran, polices, extensions activées, réglages de l'application), de l'appliquer, de l'exporter en JSON,

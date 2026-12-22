@@ -104,11 +104,13 @@ def build_preset(paths: AppPaths, manifest: Manifest, config: AppConfig, name: s
             "icons": current.icons or "",
             "cursors": current.cursors or "",
             "wallpaper": wallpaper_value,
+            "wallpaper_options": current.wallpaper_options or "zoom",
         },
         "fonts": dict(current.fonts),
         "enabled_extensions": sorted(current.enabled_extensions),
         "app": {
             "detail_view": config.detail_view,
+            "language": config.language,
             "titlebar_minimize": config.titlebar_minimize,
             "titlebar_maximize": config.titlebar_maximize,
             "titlebar_buttons_left": config.titlebar_buttons_left,
@@ -324,11 +326,12 @@ def apply_preset(preset: dict[str, Any], paths: AppPaths, manifest: Manifest, co
         else:
             errors.append(result.message or f"Échec pour {kind}")
     wallpaper = str(settings.get("wallpaper") or "").strip()
+    wallpaper_options = str(settings.get("wallpaper_options") or "").strip() or None
     if wallpaper:
         if wallpaper.startswith("data:"):
             wallpaper = str(paths.data_dir / wallpaper[len("data:") :])
         if Path(wallpaper).expanduser().exists():
-            result = system_config.apply_wallpaper(wallpaper)
+            result = system_config.apply_wallpaper(wallpaper, options=wallpaper_options)
             if result.ok:
                 messages.append(result.message)
             else:
@@ -360,6 +363,8 @@ def apply_preset(preset: dict[str, Any], paths: AppPaths, manifest: Manifest, co
     if isinstance(app_values, dict):
         if app_values.get("detail_view") in {"page", "popup"}:
             config.detail_view = str(app_values["detail_view"])
+        if app_values.get("language") in {"fr", "en"}:
+            config.language = str(app_values["language"])
         for key in ("titlebar_minimize", "titlebar_maximize", "titlebar_buttons_left", "auto_update", "auto_restart"):
             if key in app_values:
                 setattr(config, key, bool(app_values[key]))
