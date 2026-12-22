@@ -18,10 +18,6 @@
   <a href="LICENSE"><img alt="licence MIT" src="https://img.shields.io/badge/licence-MIT-4c9a2a?style=flat-square"></a>
 </p>
 
-<p align="center">
-  <sub>Icône : « Theme » par <a href="https://icon-icons.com/icon/theme/20133">TraYse101, icon-icons.com</a>.</sub>
-</p>
-
 ---
 
 > Le dépôt s'appelle `PS5-Fedora_Desktop_Themer`, mais l'application installée s'appelle **Fedora Theme Studio**.
