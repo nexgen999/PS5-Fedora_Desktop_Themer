@@ -42,6 +42,8 @@ class StudioWindow(Adw.ApplicationWindow):
         self._pending_release: updater.ReleaseInfo | None = None
         self._restart_root: Path | None = None
         self._update_error = ""
+        self._changelog_dialog: ChangelogDialog | None = None
+        self._about_dialog: Adw.AboutDialog | None = None
         self._auto_check_done = False
 
         self._load_css()
@@ -146,7 +148,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self.update_progress.set_valign(Gtk.Align.CENTER)
         self.update_progress.set_visible(False)
         bar.append(self.update_progress)
-        self.update_spinner = Adw.Spinner()
+        self.update_spinner = Gtk.Spinner()
         self.update_spinner.set_valign(Gtk.Align.CENTER)
         self.update_spinner.set_visible(False)
         bar.append(self.update_spinner)
@@ -221,10 +223,11 @@ class StudioWindow(Adw.ApplicationWindow):
         self.toast(f"Redémarrage automatique {'activé' if enabled else 'désactivé'}")
 
     def open_changelog(self) -> None:
-        ChangelogDialog().present(self)
+        self._changelog_dialog = ChangelogDialog()
+        self._changelog_dialog.present(self)
 
     def open_about(self) -> None:
-        show_about(self)
+        self._about_dialog = show_about(self)
 
     # -- mises à jour -------------------------------------------------------
     def _auto_check_updates(self) -> bool:
@@ -276,7 +279,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self._pending_release = info
         self._update_error = ""
         self.update_label.set_text(f"Mise à jour {info.version} disponible")
-        self.update_spinner.set_visible(False)
+        self._show_spinner(False)
         self.update_progress.set_visible(False)
         set_button_label(self.update_button, "Installer la mise à jour")
         self.update_button.set_sensitive(True)
@@ -303,7 +306,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self.update_button.set_visible(False)
         self.update_progress.set_fraction(0.0)
         self.update_progress.set_visible(True)
-        self.update_spinner.set_visible(True)
+        self._show_spinner(True)
         self.update_revealer.set_reveal_child(True)
         self.journal.append(f"Téléchargement de la mise à jour {info.version} ({info.asset_name})…")
         updates_dir = self.paths.cache_dir / "updates"
@@ -319,6 +322,13 @@ class StudioWindow(Adw.ApplicationWindow):
 
         run_async(work, self._on_update_installed, self._on_update_failed)
 
+    def _show_spinner(self, visible: bool) -> None:
+        self.update_spinner.set_visible(visible)
+        if visible:
+            self.update_spinner.start()
+        else:
+            self.update_spinner.stop()
+
     def _set_update_progress(self, fraction: float, message: str) -> bool:
         if message:
             self.update_label.set_text(message)
@@ -328,7 +338,7 @@ class StudioWindow(Adw.ApplicationWindow):
 
     def _on_update_installed(self, root: Path) -> None:
         self._updating = False
-        self.update_spinner.set_visible(False)
+        self._show_spinner(False)
         self.update_progress.set_fraction(1.0)
         self.update_label.set_text("Mise à jour installée")
         self.journal.append(f"Mise à jour {self._pending_release.version if self._pending_release else ''} installée dans {root}.")
@@ -355,7 +365,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self._updating = False
         message = str(error) or "Échec de la mise à jour."
         self._update_error = message
-        self.update_spinner.set_visible(False)
+        self._show_spinner(False)
         self.update_progress.set_visible(False)
         self.update_label.set_text(f"Échec de la mise à jour : {message}")
         set_button_label(self.update_button, "Réessayer")

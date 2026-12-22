@@ -24,3 +24,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respe
 - Entrée de menu `.desktop`, appstream metainfo, icône et installeur local `install.sh`.
 - Workflow GitHub Actions qui construit l'archive minimale `fedora-theme-studio-<version>.zip` (code + données uniquement, sans documentation ni tests).
 - Tests unitaires du backend (installation, désinstallation, sécurité des archives, dépendances, mises à jour).
+
+### Corrigé
+- Démarrage : remplacement de `set_application_name()` (inexistant sur `Adw.Application`) par `GLib.set_application_name()`.
+- Terminal VTE : appel `spawn_async()` corrigé pour l'API VTE 3.91 (arguments `pty_flags`, `cwd`, `argv`, `envv`, `spawn_flags`, `child_setup`, `child_setup_data`, `timeout`, `cancellable`, `callback`, `user_data`).
+- `run_async()` : capture correcte de l'exception dans le rappel d'erreur (plus de `NameError`).
+- Dialogue « À propos » : conversion du changelog au balisage XML accepté par `Adw.AboutDialog` (`<p>`, `<ul>`, `<li>`).
+- Indicateurs de chargement remplacés par `Gtk.Spinner` (compatibles libadwaita 1.5) avec `start()`/`stop()`.
+- Suppression du bouton de fermeture en double dans les dialogues et d'une propriété CSS invalide (`overflow`).
+- Arrêt propre de `install.sh` (trap de nettoyage) et icône PNG installée dans `hicolor/512x512/apps`.

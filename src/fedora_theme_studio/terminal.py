@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
+import sys
 import pty
 import select
 import signal
@@ -14,7 +14,7 @@ import termios
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 try:  # VTE 4 (paquet vte291-gtk4 / gir1.2-vte-3.91)
     gi.require_version("Vte", "3.91")
@@ -49,8 +49,11 @@ class _VteTerminal(Gtk.Box):
         self.append(self.terminal)
         self._spawned = False
 
-    def _on_spawned(self, terminal, pid, error=None) -> None:
-        if error is None and pid > 0:
+    def _on_spawned(self, terminal, pid, error=None, *_user_data) -> None:
+        if error is not None:
+            print(f"Terminal VTE : échec du lancement du shell ({error})", file=sys.stderr)
+            return
+        if pid > 0:
             self._spawned = True
 
     def start(self) -> None:
@@ -58,10 +61,11 @@ class _VteTerminal(Gtk.Box):
             return
         cwd = os.path.expanduser("~")
         envv = [f"{k}={v}" for k, v in os.environ.items() if k not in {"PYTHONPATH"}]
-        pty_obj = Vte.Pty.new_sync(Vte.PtyFlags.DEFAULT, None)
-        self.terminal.set_pty(pty_obj)
+        # Ordre réel de Vte.Terminal.spawn_async (VTE 3.91) :
+        # pty_flags, cwd, argv, envv, spawn_flags, child_setup, child_setup_data,
+        # timeout, cancellable, callback, user_data
         self.terminal.spawn_async(
-            pty_obj,
+            Vte.PtyFlags.DEFAULT,
             cwd,
             default_shell(),
             envv,
@@ -71,6 +75,7 @@ class _VteTerminal(Gtk.Box):
             -1,
             None,
             self._on_spawned,
+            None,
         )
 
     def grab_focus_terminal(self) -> None:

@@ -152,8 +152,8 @@ class BrowsePage(Gtk.Box):
         footer.set_halign(Gtk.Align.CENTER)
         footer.set_margin_top(6)
         footer.set_margin_bottom(6)
-        self.spinner = Adw.Spinner()
-        self.spinner.set_visible(False)
+        self.spinner = Gtk.Spinner()
+        self._show_spinner(False)
         footer.append(self.spinner)
         self.more_button = make_button("Charger plus", "go-down-symbolic", css=("pill",))
         self.more_button.set_visible(False)
@@ -229,7 +229,7 @@ class BrowsePage(Gtk.Box):
         self._has_more = False
         self._loading = False
         self.more_button.set_visible(False)
-        self.spinner.set_visible(True)
+        self._show_spinner(True)
         self.info_label.set_text("Chargement…")
         self._fetch_page(0)
 
@@ -242,7 +242,7 @@ class BrowsePage(Gtk.Box):
         self._loading = True
         self._request_id += 1
         rid = self._request_id
-        self.spinner.set_visible(True)
+        self._show_spinner(True)
         self.more_button.set_sensitive(False)
         category = self.category
         search = self._search_text
@@ -269,7 +269,7 @@ class BrowsePage(Gtk.Box):
             return
         items, total = result
         self._loading = False
-        self.spinner.set_visible(False)
+        self._show_spinner(False)
         self.more_button.set_sensitive(True)
         self._page = page
         self._total = total
@@ -295,11 +295,18 @@ class BrowsePage(Gtk.Box):
         if rid != self._request_id:
             return
         self._loading = False
-        self.spinner.set_visible(False)
+        self._show_spinner(False)
         self.more_button.set_sensitive(True)
         message = str(error) or "Erreur réseau."
         self.info_label.set_text(f"Erreur : {message}")
         self.window.journal.append(f"Erreur de chargement : {message}")
+
+    def _show_spinner(self, visible: bool) -> None:
+        self.spinner.set_visible(visible)
+        if visible:
+            self.spinner.start()
+        else:
+            self.spinner.stop()
 
     # -- actions ------------------------------------------------------------
     def open_item(self, item: dict[str, Any], kind: str) -> None:

@@ -34,18 +34,20 @@ def run_async(
         try:
             result = func()
         except Exception as exc:  # noqa: BLE001 - remonté à l'interface
+            error = exc
 
-            def report_error() -> bool:
+            def report_error(err: Exception = error) -> bool:
                 if on_error is not None:
-                    on_error(exc)
+                    on_error(err)
                 return False
 
             GLib.idle_add(report_error)
         else:
+            value = result
 
-            def report_done() -> bool:
+            def report_done(res: Any = value) -> bool:
                 if on_done is not None:
-                    on_done(result)
+                    on_done(res)
                 return False
 
             GLib.idle_add(report_done)
@@ -313,8 +315,43 @@ def set_button_label(button: Gtk.Button, text: str) -> None:
         button.set_tooltip_text(text)
 
 
+def changelog_to_about_markup(markdown: str) -> str:
+    """Convertit le changelog Markdown au format attendu par Adw.AboutDialog.
+
+    Adw.AboutDialog (libadwaita 1.5) accepte un sous-ensemble XML : <p>, <ul>, <li>.
+    """
+    blocks = parse_changelog_blocks(markdown)
+    parts: list[str] = []
+    items: list[str] = []
+    index = 0
+
+    def flush_items() -> None:
+        if items:
+            parts.append("<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>")
+            items.clear()
+
+    while index < len(blocks):
+        kind, text = blocks[index]
+        safe = GLib.markup_escape_text(text)
+        if kind == "item":
+            items.append(safe)
+        elif kind == "version":
+            flush_items()
+            line = safe
+            if index + 1 < len(blocks) and blocks[index + 1][0] == "date":
+                line += " — " + GLib.markup_escape_text(blocks[index + 1][1])
+                index += 1
+            parts.append(f"<p>{line}</p>")
+        else:
+            flush_items()
+            parts.append(f"<p>{safe}</p>")
+        index += 1
+    flush_items()
+    return "".join(parts) if parts else "<p>Version initiale.</p>"
+
+
 def parse_changelog_blocks(markdown: str) -> list[tuple[str, str]]:
-    """Transforme CHANGELOG.md en blocs (type, texte) : 'version', 'date', 'item', 'text'."""
+    """Transforme CHANGELOG.md en blocs (type, texte) : 'version', 'date', 'item', 'section', 'text'."""
     blocks: list[tuple[str, str]] = []
     for raw in markdown.splitlines():
         line = raw.rstrip()
@@ -336,7 +373,11 @@ def parse_changelog_blocks(markdown: str) -> list[tuple[str, str]]:
             blocks.append(("section", stripped[4:].strip()))
             continue
         if stripped.startswith(("- ", "* ")):
-            blocks.append(("item", stripped[2:].strip()))
+            blocks.append(("item", stripped[2:].strip().replace("`", "")))
             continue
-        blocks.append(("text", stripped))
+        blocks.append(("text", stripped.replace("`", "")))
+    # Retire le préambule avant la première version (texte libre non structuré).
+    for index, (kind, _text) in enumerate(blocks):
+        if kind == "version":
+            return blocks[index:]
     return blocks

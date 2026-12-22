@@ -2,7 +2,6 @@
 
 .item-card {
   padding: 0;
-  overflow: hidden;
   border-radius: 12px;
   background-color: @card_bg_color;
   border: 1px solid alpha(currentColor, 0.08);

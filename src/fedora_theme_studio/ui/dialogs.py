@@ -16,6 +16,7 @@ from ..config import GITHUB_REPO, KIND_LABELS, WEBSITE  # noqa: E402
 from ..updater import read_changelog  # noqa: E402
 from .widgets import (  # noqa: E402
     PreviewGallery,
+    changelog_to_about_markup,
     html_to_text,
     make_button,
     make_label,
@@ -53,10 +54,6 @@ class ChangelogDialog(Adw.Dialog):
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
         header.set_title_widget(Adw.WindowTitle(title="Journal des modifications", subtitle=f"Version actuelle : {__version__}"))
-        close = Gtk.Button.new_from_icon_name("window-close-symbolic")
-        close.set_tooltip_text("Fermer")
-        close.set_action_name("window.close")
-        header.pack_start(close)
         toolbar.add_top_bar(header)
 
         scroller = Gtk.ScrolledWindow()
@@ -119,10 +116,6 @@ class ItemDialog(Adw.Dialog):
         header.set_title_widget(
             Adw.WindowTitle(title=name, subtitle=f"{KIND_LABELS.get(kind, 'Élément')} · {item.get('typename') or ''}".strip(" ·"))
         )
-        close = Gtk.Button.new_from_icon_name("window-close-symbolic")
-        close.set_tooltip_text("Fermer")
-        close.set_action_name("window.close")
-        header.pack_start(close)
         toolbar.add_top_bar(header)
 
         scroller = Gtk.ScrolledWindow()
@@ -382,7 +375,7 @@ class ItemDialog(Adw.Dialog):
         self._show_error(str(error) or "Erreur inconnue pendant la désinstallation.")
 
 
-def show_about(parent: Gtk.Widget) -> None:
+def show_about(parent: Gtk.Widget) -> Adw.AboutDialog:
     about = Adw.AboutDialog(
         application_name=__app_name__,
         application_icon="io.github.nexgen999.FedoraThemeStudio",
@@ -396,6 +389,7 @@ def show_about(parent: Gtk.Widget) -> None:
         website=f"https://github.com/{GITHUB_REPO}",
         issue_url=f"https://github.com/{GITHUB_REPO}/issues",
         license_type=Gtk.License.MIT_X11,
-        release_notes=read_changelog(),
+        release_notes=changelog_to_about_markup(read_changelog()),
     )
     about.present(parent)
+    return about

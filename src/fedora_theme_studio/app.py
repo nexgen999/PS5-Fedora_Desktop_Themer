@@ -16,7 +16,8 @@ class StudioApplication(Adw.Application):
     def __init__(self) -> None:
         super().__init__(application_id=__app_id__, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.window: StudioWindow | None = None
-        self.set_application_name(__app_name__)
+        GLib.set_prgname(__app_id__)
+        GLib.set_application_name(__app_name__)
 
     def do_startup(self) -> None:
         Adw.Application.do_startup(self)
