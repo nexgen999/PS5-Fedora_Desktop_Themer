@@ -3,6 +3,11 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.2.0] - 2026-12-22
+
+### Ajouté
+- **Désinstallation propre** : bouton « Désinstaller… » dans les Paramètres de l'application et entrée « Désinstaller l'application… » dans le menu principal. Une confirmation est demandée. L'application retire son dossier, son lanceur, son icône, ses métadonnées de menu, son cache et, en option, ses presets et réglages. Les thèmes, icônes, curseurs, fonds d'écran et extensions installés sont conservés. L'application se ferme après la désinstallation.
+
 ## [0.1.9] - 2026-12-22
 
 ### Modifié

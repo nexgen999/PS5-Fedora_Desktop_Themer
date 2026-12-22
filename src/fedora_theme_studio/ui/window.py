@@ -161,6 +161,7 @@ class StudioWindow(Adw.ApplicationWindow):
         section2.append(str(tr("Paramètres")), "app.settings")
         section2.append(str(tr("Journal des modifications")), "app.changelog")
         section2.append(str(tr("À propos")), "app.about")
+        section2.append(str(tr("Désinstaller l'application…")), "app.uninstall")
         section2.append(str(tr("Quitter")), "app.quit")
         menu.append_section(None, section2)
         button = Gtk.MenuButton()
@@ -367,6 +368,60 @@ class StudioWindow(Adw.ApplicationWindow):
 
     def open_changelog(self) -> None:
         self.content_stack.set_visible_child_name("changelog")
+
+    def confirm_uninstall_application(self) -> None:
+        """Demande confirmation puis désinstalle proprement l'application."""
+        dialog = Adw.AlertDialog(
+            heading=str(tr("Désinstaller Fedora Theme Studio ?")),
+            body=str(
+                tr(
+                    "L'application, son lanceur, son icône et ses fichiers seront supprimés. "
+                    "Vos thèmes, icônes, curseurs, fonds d'écran et extensions installés sont conservés."
+                )
+            ),
+        )
+        dialog.add_response("cancel", str(tr("Annuler")))
+        dialog.add_response("uninstall", str(tr("Désinstaller")))
+        dialog.set_response_appearance("uninstall", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+        remove_config = Gtk.CheckButton(label=str(tr("Supprimer aussi les presets et réglages de l'application")))
+        remove_config.set_margin_top(8)
+        dialog.set_extra_child(remove_config)
+
+        def on_response(_dialog, response: str) -> None:
+            if response != "uninstall":
+                return
+            self._uninstall_application(remove_config=remove_config.get_active())
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+
+    def _uninstall_application(self, *, remove_config: bool = False) -> None:
+        running_installed = False
+        root = updater.current_app_root()
+        if root is not None:
+            try:
+                running_installed = root.resolve() == updater.default_install_root().resolve()
+            except OSError:
+                running_installed = False
+        try:
+            removed = updater.uninstall_application(remove_config=remove_config)
+        except Exception as exc:  # noqa: BLE001
+            message = str(exc) or "Échec de la désinstallation."
+            self.journal.append(f"ERREUR de désinstallation : {message}")
+            self.toast(f"Échec de la désinstallation : {message}")
+            return
+        for path in removed:
+            self.journal.append(f"Supprimé : {path}")
+        self.journal.append("Fedora Theme Studio désinstallé. Vos thèmes et réglages GNOME sont conservés.")
+        self.toast(str(tr("Fedora Theme Studio est désinstallé.")))
+        if running_installed:
+            GLib.timeout_add(700, self._quit_after_uninstall)
+
+    def _quit_after_uninstall(self) -> bool:
+        self.app.quit()
+        return False
 
     def open_about(self) -> None:
         self.content_stack.set_visible_child_name("about")

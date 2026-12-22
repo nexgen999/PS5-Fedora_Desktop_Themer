@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.0" date="2026-12-22">
+      <description>
+        <p>Désinstallation propre depuis les Paramètres ou le menu principal, avec conservation des thèmes installés et option pour supprimer les presets et réglages.</p>
+      </description>
+    </release>
     <release version="0.1.9" date="2026-12-22">
       <description>
         <p>Nouvelle icône de l'application (palette et pinceau), identique pour le dépôt, le lanceur et la page À propos.</p>

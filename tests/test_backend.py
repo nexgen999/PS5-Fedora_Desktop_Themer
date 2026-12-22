@@ -1049,6 +1049,56 @@ class ConfigTests(unittest.TestCase):
     def test_changelog_readable(self) -> None:
         self.assertIn(__version__, updater.read_changelog())
 
+    def test_uninstall_application_cleans_app_keeps_themes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            data = home / ".local" / "share"
+            config = home / ".config"
+            cache = home / ".cache"
+            app_root = data / "fedora-theme-studio" / "app"
+            (app_root / "bin").mkdir(parents=True)
+            (app_root / "bin" / "fedora-theme-studio").write_text("#!/bin/sh\n", encoding="utf-8")
+            launcher = home / ".local" / "bin" / "fedora-theme-studio"
+            launcher.parent.mkdir(parents=True)
+            launcher.write_text("#!/bin/sh\n", encoding="utf-8")
+            desktop = data / "applications" / "io.github.nexgen999.FedoraThemeStudio.desktop"
+            desktop.parent.mkdir(parents=True)
+            desktop.write_text("[Desktop Entry]\n", encoding="utf-8")
+            metainfo = data / "metainfo" / "io.github.nexgen999.FedoraThemeStudio.metainfo.xml"
+            metainfo.parent.mkdir(parents=True)
+            metainfo.write_text("<component/>", encoding="utf-8")
+            icon_svg = data / "icons" / "hicolor" / "scalable" / "apps" / "io.github.nexgen999.FedoraThemeStudio.svg"
+            icon_png = data / "icons" / "hicolor" / "512x512" / "apps" / "io.github.nexgen999.FedoraThemeStudio.png"
+            for icon in (icon_svg, icon_png):
+                icon.parent.mkdir(parents=True, exist_ok=True)
+                icon.write_text("x", encoding="utf-8")
+            cache_dir = cache / "fedora-theme-studio"
+            cache_dir.mkdir(parents=True)
+            (cache_dir / "updates").mkdir()
+            cfg_dir = config / "fedora-theme-studio"
+            cfg_dir.mkdir(parents=True)
+            (cfg_dir / "config.json").write_text("{}", encoding="utf-8")
+            theme = data / "themes" / "WhiteSur-Dark"
+            theme.mkdir(parents=True)
+            (theme / "index.theme").write_text("[Desktop Entry]\n", encoding="utf-8")
+            wallpaper = data / "backgrounds" / "beach.jpg"
+            wallpaper.parent.mkdir(parents=True)
+            wallpaper.write_bytes(b"jpg")
+
+            removed = updater.uninstall_application(home=home, defer=False, remove_config=False)
+            self.assertTrue(removed)
+            for gone in (app_root.parent, launcher, desktop, metainfo, icon_svg, icon_png, cache_dir):
+                self.assertFalse(gone.exists(), gone)
+            # Conservés : thèmes, fonds d'écran et configuration de l'application
+            self.assertTrue((theme / "index.theme").is_file())
+            self.assertTrue(wallpaper.is_file())
+            self.assertTrue((cfg_dir / "config.json").is_file())
+
+            # Deuxième passage : supprime aussi les réglages et presets
+            updater.uninstall_application(home=home, defer=False, remove_config=True)
+            self.assertFalse(cfg_dir.exists())
+            self.assertTrue(theme.is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()

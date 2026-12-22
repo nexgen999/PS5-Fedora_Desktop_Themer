@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
-from . import __version__
+from . import __app_id__, __version__
 from .config import APP_STATE_DIR_NAME, GITHUB_REPO, USER_AGENT
 
 Progress = Callable[[float, str], None]
@@ -286,6 +286,100 @@ def current_app_root() -> Path | None:
     if (root / "src" / "fedora_theme_studio").is_dir() and (root / "bin" / "fedora-theme-studio").is_file():
         return root
     return None
+
+
+def uninstall_targets(
+    *,
+    home: Path | None = None,
+    data_home: Path | None = None,
+    config_home: Path | None = None,
+    cache_home: Path | None = None,
+    remove_config: bool = False,
+) -> list[Path]:
+    """Liste les fichiers et dossiers créés par l'installation de l'application.
+
+    Les thèmes, icônes, curseurs, fonds d'écran et extensions installés dans ~/.local/share restent en place.
+    """
+    home = Path(home) if home is not None else Path.home()
+    data = Path(data_home) if data_home is not None else home / ".local" / "share"
+    config = Path(config_home) if config_home is not None else home / ".config"
+    cache = Path(cache_home) if cache_home is not None else home / ".cache"
+    targets: list[Path] = [
+        data / APP_STATE_DIR_NAME,
+        home / ".local" / "bin" / "fedora-theme-studio",
+        data / "applications" / f"{__app_id__}.desktop",
+        data / "metainfo" / f"{__app_id__}.metainfo.xml",
+        data / "icons" / "hicolor" / "scalable" / "apps" / f"{__app_id__}.svg",
+        data / "icons" / "hicolor" / "512x512" / "apps" / f"{__app_id__}.png",
+        cache / APP_STATE_DIR_NAME,
+    ]
+    if remove_config:
+        targets.append(config / APP_STATE_DIR_NAME)
+    return targets
+
+
+def uninstall_application(
+    *,
+    remove_config: bool = False,
+    home: Path | None = None,
+    data_home: Path | None = None,
+    config_home: Path | None = None,
+    cache_home: Path | None = None,
+    defer: bool = True,
+) -> list[str]:
+    """Désinstalle proprement l'application (lanceur, menu, icône, métadonnées, dossier, cache).
+
+    Si l'application tourne depuis son dossier installé, la suppression de ce dossier est différée après la fermeture.
+    """
+    import shlex
+
+    explicit_home = home is not None
+    home = Path(home) if home is not None else Path.home()
+    data = (
+        Path(data_home)
+        if data_home is not None
+        else (home / ".local" / "share" if explicit_home else Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share")))
+    )
+    installed_root = data / APP_STATE_DIR_NAME
+    running_root = current_app_root()
+    defer_root = bool(defer and running_root is not None and running_root.resolve() == installed_root.resolve())
+    removed: list[str] = []
+    for target in uninstall_targets(
+        home=home, data_home=data, config_home=config_home, cache_home=cache_home, remove_config=remove_config
+    ):
+        target = Path(target)
+        try:
+            if not target.exists() and not target.is_symlink():
+                continue
+            if defer_root and (target == installed_root or installed_root in target.parents):
+                continue
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+            removed.append(str(target))
+        except OSError:
+            continue
+    if defer_root and installed_root.exists():
+        try:
+            subprocess.Popen(
+                ["sh", "-c", f"sleep 1; rm -rf -- {shlex.quote(str(installed_root))}"],
+                start_new_session=True,
+            )
+            removed.append(str(installed_root))
+        except OSError:
+            pass
+    for tool, args in (
+        ("update-desktop-database", [str(data / "applications")]),
+        ("gtk-update-icon-cache", ["-f", "-t", str(data / "icons" / "hicolor")]),
+    ):
+        exe = shutil.which(tool)
+        if exe and Path(args[-1]).exists():
+            try:
+                subprocess.run([exe, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return removed
 
 
 def apply_update(archive: Path, install_root: Path, progress: Progress | None = None) -> Path:

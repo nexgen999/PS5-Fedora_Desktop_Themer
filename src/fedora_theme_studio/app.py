@@ -33,6 +33,7 @@ class StudioApplication(Adw.Application):
             "settings": lambda *_: self._window_call(lambda w: w.open_settings()),
             "changelog": lambda *_: self._window_call(lambda w: w.open_changelog()),
             "about": lambda *_: self._window_call(lambda w: w.open_about()),
+            "uninstall": lambda *_: self._window_call(lambda w: w.confirm_uninstall_application()),
             "quit": lambda *_: self.quit(),
         }
         for name, callback in simple_actions.items():

@@ -753,6 +753,35 @@ class SettingsPane(Gtk.Box):
         fonts_actions.append(self.fonts_status)
         content.append(fonts_actions)
 
+        # 4. Désinstallation
+        content.append(make_label(tr("Désinstallation"), css=("heading",)))
+        content.append(
+            make_label(
+                str(
+                    tr(
+                        "Retire l'application, son lanceur, son icône et son cache. "
+                        "Vos thèmes, icônes, curseurs, fonds d'écran et extensions installés sont conservés."
+                    )
+                ),
+                css=("dim-label", "caption"),
+                wrap=True,
+            )
+        )
+        uninstall_list = Gtk.ListBox()
+        uninstall_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        uninstall_list.add_css_class("boxed-list")
+        uninstall_row = Adw.ActionRow()
+        uninstall_row.set_title(str(tr("Désinstaller Fedora Theme Studio")))
+        uninstall_row.set_subtitle(str(tr("Vous pouvez aussi supprimer les presets et réglages de l'application.")))
+        self.uninstall_button = make_button(
+            str(tr("Désinstaller…")), "user-trash-symbolic", css=("destructive-action", "pill")
+        )
+        self.uninstall_button.set_valign(Gtk.Align.CENTER)
+        self.uninstall_button.connect("clicked", lambda *_: self.page.window.confirm_uninstall_application())
+        uninstall_row.add_suffix(self.uninstall_button)
+        uninstall_list.append(uninstall_row)
+        content.append(uninstall_list)
+
         scroller.set_child(content)
         self.append(scroller)
         self.set_data({})
