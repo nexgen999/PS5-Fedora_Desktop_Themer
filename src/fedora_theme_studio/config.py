@@ -13,6 +13,7 @@ from . import __app_id__, __app_name__, __version__
 GITHUB_REPO = "nexgen999/PS5-Fedora_Desktop_Themer"
 API_BASE = "https://api.gnome-look.org/ocs/v1"
 WEBSITE = "https://www.gnome-look.org"
+EGO_BASE = "https://extensions.gnome.org"
 USER_AGENT = f"{__app_name__.replace(' ', '')}/{__version__} (+https://github.com/{GITHUB_REPO})"
 APP_STATE_DIR_NAME = "fedora-theme-studio"
 PAGE_SIZE = 24
@@ -27,6 +28,7 @@ class Category:
     api_ids: tuple[int, ...]
     default_kind: str
     sort_default: str = "down"
+    source: str = "ocs"
 
 
 CATEGORIES: tuple[Category, ...] = (
@@ -72,11 +74,20 @@ CATEGORIES: tuple[Category, ...] = (
     ),
     Category(
         "extensions",
-        "Extensions GNOME",
+        "Extensions GNOME (gnome-look.org)",
         "Extensions GNOME Shell publiées sur gnome-look.org.",
         "application-x-addon-symbolic",
         (156,),
         "extensions",
+    ),
+    Category(
+        "ego",
+        "Extensions GNOME (extensions.gnome.org)",
+        "Extensions GNOME Shell officielles depuis extensions.gnome.org.",
+        "application-x-addon-symbolic",
+        (),
+        "extensions",
+        source="ego",
     ),
 )
 

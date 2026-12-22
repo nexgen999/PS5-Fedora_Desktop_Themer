@@ -12,7 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gio, Gtk  # noqa: E402
 
 from .. import __app_name__, __version__, updater  # noqa: E402
-from ..api import OcsClient  # noqa: E402
+from ..api import EgoClient, OcsClient  # noqa: E402
 from ..config import AppConfig, AppPaths, GITHUB_REPO  # noqa: E402
 from ..installer import Manifest  # noqa: E402
 from ..terminal import JournalView, TerminalWidget  # noqa: E402
@@ -32,6 +32,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self.app = app
         self.paths = AppPaths.default()
         self.client = OcsClient()
+        self.ego_client = EgoClient()
         self.manifest = Manifest(self.paths.manifest_file)
         self.config = AppConfig.load(self.paths)
 
@@ -123,6 +124,13 @@ class StudioWindow(Adw.ApplicationWindow):
         self.journal.append(f"Dossier d'installation : {self.paths.data_dir}")
 
     # -- construction de l'interface ---------------------------------------
+    def client_for(self, category: Any) -> Any:
+        """Client réseau adapté à la source de la catégorie (gnome-look.org ou extensions.gnome.org)."""
+        return self.ego_client if getattr(category, "source", "ocs") == "ego" else self.client
+
+    def client_for_item(self, item: dict[str, Any]) -> Any:
+        return self.ego_client if item.get("_source") == "ego" else self.client
+
     def _load_css(self) -> None:
         css_path = Path(__file__).resolve().parent.parent / "style.css"
         if not css_path.is_file():

@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.4" date="2026-12-22">
+      <description>
+        <p>Choix parmi plusieurs fichiers téléchargeables dans la fiche d'un élément et ajout de la source d'extensions extensions.gnome.org.</p>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-12-22">
       <description>
         <p>Fiches d'éléments en pleine page dans la fenêtre (ou en popup au choix), paramètres des boutons de la barre de titre et configuration complète des polices d'écriture GNOME.</p>

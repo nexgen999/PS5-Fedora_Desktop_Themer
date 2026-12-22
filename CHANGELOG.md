@@ -3,6 +3,16 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.4] - 2026-12-22
+
+### Ajouté
+- Choix du **fichier à télécharger** dans la fiche d'un élément lorsqu'il existe plusieurs variantes (ex. Tela-icon-theme et ses 10 archives) : liste déroulante avec nom, taille, version et mention « payant », détail du fichier choisi. L'installation utilise le fichier sélectionné.
+- Nouvelle catégorie **Extensions GNOME (extensions.gnome.org)** : parcours, recherche, tri, aperçus et fiche des extensions officielles depuis extensions.gnome.org, avec téléchargement de la version compatible avec votre version de GNOME Shell et installation dans `~/.local/share/gnome-shell/extensions/<uuid>/`.
+- Le champ de recherche indique le site interrogé (`gnome-look.org` ou `extensions.gnome.org`).
+
+### Corrigé
+- Installation des archives d'extension dont le fichier `metadata.json` est à la racine du `.zip` (format utilisé par extensions.gnome.org).
+
 ## [0.1.3] - 2026-12-22
 
 ### Ajouté

@@ -12,7 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from .. import __app_name__, __version__, installer  # noqa: E402
-from ..api import format_downloads, format_size, item_previews, item_summary  # noqa: E402
+from ..api import format_downloads, format_size, item_downloads, item_previews, item_summary  # noqa: E402
 from ..config import GITHUB_REPO, KIND_LABELS, WEBSITE  # noqa: E402
 from ..updater import read_changelog  # noqa: E402
 from .widgets import (  # noqa: E402
@@ -203,6 +203,8 @@ class ItemView(Adw.Bin):
         self._alive = True
         self._closed = False
         self._uninstall_armed = False
+        self._downloads: list[dict[str, Any]] = []
+        self.client = window.client_for_item(item)
 
         name = str(item.get("name") or "Sans nom")
         cid = item.get("id")
@@ -249,6 +251,21 @@ class ItemView(Adw.Bin):
         self.desc_label = make_label(html_to_text(str(item.get("description") or "")), wrap=True, selectable=True)
         body.append(self.desc_label)
 
+        # Choix du fichier à télécharger (plusieurs variantes possibles sur gnome-look.org)
+        self.downloads_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.downloads_box.append(make_label("Fichier à télécharger", css=("heading",)))
+        self.downloads_hint = make_label(
+            "Ce thème propose plusieurs fichiers : choisissez la variante à installer.", css=("dim-label", "caption"), wrap=True
+        )
+        self.downloads_box.append(self.downloads_hint)
+        self.downloads_dropdown = Gtk.DropDown.new_from_strings(["Aucun fichier"])
+        self.downloads_dropdown.connect("notify::selected", self._on_download_changed)
+        self.downloads_box.append(self.downloads_dropdown)
+        self.downloads_detail = make_label("", css=("dim-label", "caption"), wrap=True)
+        self.downloads_box.append(self.downloads_detail)
+        self.downloads_box.set_visible(False)
+        body.append(self.downloads_box)
+
         # Barre de progression
         self.progress_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.progress_box.set_visible(False)
@@ -283,7 +300,8 @@ class ItemView(Adw.Bin):
 
         page_url = str(item.get("detailpage") or f"{WEBSITE}/p/{cid}")
         link = Gtk.LinkButton(uri=page_url)
-        link.set_label("Voir sur gnome-look.org")
+        is_ego = item.get("_source") == "ego"
+        link.set_label("Voir sur extensions.gnome.org" if is_ego else "Voir sur gnome-look.org")
         link.set_halign(Gtk.Align.CENTER)
         link.set_valign(Gtk.Align.CENTER)
         link.add_css_class("pill")
@@ -295,14 +313,73 @@ class ItemView(Adw.Bin):
         self.state_label = make_label("", css=("dim-label", "caption"), wrap=True, selectable=True)
         body.append(self.state_label)
         self._refresh_state()
+        self._populate_downloads()
 
         clamp.set_child(body)
         scroller.set_child(clamp)
         toolbar.set_content(scroller)
         self.set_child(toolbar)
 
-        # Charge les informations complètes (lien de téléchargement frais, description)
-        run_async(lambda: window.client.content(cid), self._on_full_loaded, self._on_full_error)
+        # Charge les informations complètes (liens de téléchargement frais, description)
+        run_async(self._load_full_item, self._on_full_loaded, self._on_full_error)
+
+    def _content_key(self) -> Any:
+        if self.item.get("_source") == "ego":
+            return self.item.get("_uuid") or ""
+        return self.item.get("id")
+
+    def _load_full_item(self) -> dict[str, Any]:
+        return self.client.content(self._content_key())
+
+    # -- téléchargements ----------------------------------------------------
+    def _populate_downloads(self) -> None:
+        downloads = item_downloads(self.item)
+        self._downloads = downloads
+        if not downloads:
+            self.downloads_box.set_visible(False)
+            return
+        labels = []
+        for dl in downloads:
+            parts = [str(dl.get("name") or "fichier")]
+            size = format_size(dl.get("size_kb"))
+            if "taille inconnue" not in size:
+                parts.append(size)
+            if str(dl.get("version") or ""):
+                parts.append(f"v{dl['version']}")
+            if str(dl.get("price") or "0") not in {"0", ""}:
+                parts.append("payant")
+            labels.append(" · ".join(parts))
+        default_index = 0
+        for index, dl in enumerate(downloads):
+            if str(dl.get("price") or "0") in {"0", ""}:
+                default_index = index
+                break
+        self.downloads_box.set_visible(True)
+        self.downloads_hint.set_visible(len(downloads) > 1)
+        self.downloads_dropdown.set_model(Gtk.StringList.new(labels))
+        self.downloads_dropdown.set_selected(default_index)
+        self._on_download_changed(self.downloads_dropdown, None)
+
+    def _on_download_changed(self, dropdown, _pspec) -> None:
+        download = self._selected_download()
+        if download is None:
+            self.downloads_detail.set_text("")
+            return
+        parts = [str(download.get("name") or "")]
+        if str(download.get("version") or ""):
+            parts.append(f"version {download['version']}")
+        parts.append(f"taille : {format_size(download.get('size_kb'))}")
+        if str(download.get("price") or "0") not in {"0", ""}:
+            parts.append("fichier payant : téléchargement manuel sur le site")
+        self.downloads_detail.set_text("  ·  ".join(parts))
+
+    def _selected_download(self) -> dict[str, Any] | None:
+        if not self._downloads:
+            return None
+        index = self.downloads_dropdown.get_selected()
+        if index < 0 or index >= len(self._downloads):
+            return None
+        return self._downloads[index]
 
     # -- état ---------------------------------------------------------------
     def _meta_text(self, item: dict[str, Any]) -> str:
@@ -357,6 +434,7 @@ class ItemView(Adw.Bin):
         self.item = {**self.item, **full}
         self.desc_label.set_text(html_to_text(str(full.get("description") or "")))
         self.meta_label.set_text(self._meta_text(self.item))
+        self._populate_downloads()
         if full.get("name"):
             self.title_widget.set_title(str(full["name"]))
         # Complète l'aperçu si la liste n'avait pas d'image
@@ -412,17 +490,19 @@ class ItemView(Adw.Bin):
         self.window.journal.append(f"Installation de « {name} » ({KIND_LABELS.get(self.kind, self.kind)})…")
         paths = self.window.paths
         manifest = self.window.manifest
-        client = self.window.client
-        cid = self.item.get("id")
+        client = self.client
+        chosen = self._selected_download()
 
         def work() -> tuple[dict[str, Any], installer.InstalledEntry]:
-            full = self.full_item or client.content(cid)
+            full = self.full_item or client.content(self._content_key())
             progress = self._progress_from_thread
 
             def on_progress(fraction: float, message: str) -> None:
                 progress(0.0 if fraction < 0 else fraction, message)
 
-            entry = installer.install_item(full, paths=paths, manifest=manifest, progress=on_progress)
+            entry = installer.install_item(
+                full, paths=paths, manifest=manifest, progress=on_progress, download=chosen
+            )
             return full, entry
 
         run_async(work, self._on_installed, self._on_install_error)

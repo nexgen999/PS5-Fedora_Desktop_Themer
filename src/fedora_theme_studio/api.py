@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-from .config import API_BASE, USER_AGENT, WEBSITE
+from .config import API_BASE, EGO_BASE, USER_AGENT, WEBSITE
 
 
 class ApiError(RuntimeError):
@@ -256,3 +256,163 @@ def download_file(
                 pass
     if progress:
         progress(1.0, "Téléchargement terminé")
+
+
+def detect_gnome_shell_version() -> str:
+    """Version majeure de GNOME Shell installée (ex. '49'), ou chaîne vide."""
+    import re
+    import subprocess
+
+    for cmd in (["gnome-shell", "--version"], ["gsettings", "get", "org.gnome.shell", "shell-version"]):
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=5, check=False)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        text = (result.stdout or "") + " " + (result.stderr or "")
+        match = re.search(r"(\d+)\.(\d+)", text)
+        if match:
+            return match.group(1)
+    return ""
+
+
+class EgoClient:
+    """Client de l'API publique de extensions.gnome.org."""
+
+    SORT_MAP = {"down": "downloads", "high": "popularity", "alpha": "name", "new": "downloads"}
+
+    def __init__(self, base_url: str = EGO_BASE, timeout: float = 25.0, user_agent: str = USER_AGENT):
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self.user_agent = user_agent
+        self._shell_version: str | None = None
+
+    def _get_json(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        url = f"{self.base_url}/{path.lstrip('/')}"
+        if params:
+            url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v not in (None, "")})
+        req = urllib.request.Request(
+            url,
+            headers={"User-Agent": self.user_agent, "Accept": "application/json", "Referer": self.base_url + "/"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise ApiError("Extension introuvable sur extensions.gnome.org.") from exc
+            raise ApiError(f"extensions.gnome.org a répondu avec le code HTTP {exc.code}.") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ApiError(f"Impossible de joindre extensions.gnome.org : {exc}") from exc
+        except ValueError as exc:
+            raise ApiError("Réponse invalide de extensions.gnome.org.") from exc
+        if not isinstance(payload, dict):
+            raise ApiError("Réponse invalide de extensions.gnome.org.")
+        return payload
+
+    def shell_version(self) -> str:
+        if self._shell_version is None:
+            self._shell_version = detect_gnome_shell_version()
+        return self._shell_version
+
+    def _normalize(self, data: dict[str, Any], *, full: bool = False) -> dict[str, Any]:
+        uuid = str(data.get("uuid") or "")
+        try:
+            pk = int(data.get("pk") or 0)
+        except (TypeError, ValueError):
+            pk = 0
+        versions = data.get("shell_version_map") or {}
+        latest_version = ""
+        download_url = str(data.get("download_url") or "")
+        latest_pk = 0
+        if isinstance(versions, dict) and versions:
+            def sort_key(name: str):
+                return [int(p) if p.isdigit() else 0 for p in str(name).replace("beta", "").split(".")]
+
+            try:
+                newest = sorted(versions.keys(), key=sort_key)[-1]
+            except (TypeError, ValueError):
+                newest = ""
+            entry = versions.get(newest) if newest else None
+            if isinstance(entry, dict):
+                latest_version = str(entry.get("version") or "")
+                try:
+                    latest_pk = int(entry.get("pk") or 0)
+                except (TypeError, ValueError):
+                    latest_pk = 0
+        if not download_url and latest_pk:
+            download_url = f"/download-extension/{urllib.parse.quote(uuid)}.shell-extension.zip?version_tag={latest_pk}"
+        screenshot = str(data.get("screenshot") or "")
+        link = str(data.get("link") or "")
+        item: dict[str, Any] = {
+            "id": -pk if pk else -abs(hash(uuid)) % 1000000000,
+            "name": str(data.get("name") or uuid or "Extension"),
+            "typeid": 156,
+            "xdg_type": "gnome_shell_extensions",
+            "typename": "Extensions GNOME (extensions.gnome.org)",
+            "summary": str(data.get("description") or "").strip().splitlines()[0][:160] if data.get("description") else "",
+            "description": str(data.get("description") or ""),
+            "downloads": data.get("downloads") or 0,
+            "personid": str(data.get("creator") or ""),
+            "version": latest_version,
+            "detailpage": self.base_url + link if link.startswith("/") else (link or f"{self.base_url}/"),
+            "_source": "ego",
+            "_uuid": uuid,
+            "_shell_version": str(data.get("version") or ""),
+        }
+        if screenshot:
+            item["previewpic1"] = self.base_url + screenshot if screenshot.startswith("/") else screenshot
+        if full and download_url:
+            if download_url.startswith("/"):
+                download_url = self.base_url + download_url
+            item["downloadlink1"] = download_url
+            item["downloadname1"] = f"{uuid}.shell-extension.zip"
+            item["downloadprice1"] = "0"
+            item["download_version1"] = latest_version or latest_pk
+            item["downloadsize1"] = str(data.get("size_kb") or "")
+        return item
+
+    def list_content(
+        self,
+        category_ids: tuple[int, ...] | list[int] | None = None,
+        *,
+        search: str = "",
+        sortmode: str = "down",
+        page: int = 0,
+        pagesize: int = 24,
+    ) -> tuple[list[dict[str, Any]], int]:
+        params = {
+            "page": page + 1,
+            "n_per_page": pagesize,
+            "sort": self.SORT_MAP.get(sortmode, "downloads"),
+        }
+        if search.strip():
+            params["search"] = search.strip()
+        payload = self._get_json("extension-query/", params)
+        raw_items = payload.get("extensions") or []
+        items = [self._normalize(e) for e in raw_items if isinstance(e, dict) and e.get("uuid")]
+        try:
+            pages = max(1, int(payload.get("numpages") or 1))
+            total = pages * pagesize
+        except (TypeError, ValueError):
+            total = len(items)
+        if page + 1 >= pages:
+            total = page * pagesize + len(items)
+        return items, total
+
+    def content(self, content_id: int | str) -> dict[str, Any]:
+        """Détails complets d'une extension (content_id = uuid ou id négatif si uuid connu)."""
+        uuid = str(content_id)
+        params: dict[str, Any] = {"uuid": uuid}
+        shell_version = self.shell_version()
+        if shell_version:
+            params["shell_version"] = shell_version
+        try:
+            data = self._get_json("extension-info/", params)
+        except ApiError:
+            if not shell_version:
+                raise
+            data = self._get_json("extension-info/", {"uuid": uuid})
+        item = self._normalize(data, full=True)
+        if not item.get("downloadlink1"):
+            raise ApiError("Aucun fichier téléchargeable pour cette extension.")
+        return item

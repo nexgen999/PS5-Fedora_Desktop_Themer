@@ -104,7 +104,7 @@ class BrowsePage(Gtk.Box):
         controls.append(self.category_dropdown)
 
         self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text("Rechercher sur gnome-look.org…")
+        self._update_search_placeholder()
         self.search_entry.set_hexpand(True)
         self.search_entry.connect("search-changed", self._on_search_changed)
         controls.append(self.search_entry)
@@ -185,7 +185,12 @@ class BrowsePage(Gtk.Box):
 
     def _on_category_changed(self, dropdown, _pspec) -> None:
         self._category_index = max(0, dropdown.get_selected())
+        self._update_search_placeholder()
         self.reload()
+
+    def _update_search_placeholder(self) -> None:
+        site = "extensions.gnome.org" if getattr(self.category, "source", "ocs") == "ego" else "gnome-look.org"
+        self.search_entry.set_placeholder_text(f"Rechercher sur {site}…")
 
     def _on_sort_changed(self, dropdown, _pspec) -> None:
         self._sort_index = max(0, dropdown.get_selected())
@@ -246,7 +251,7 @@ class BrowsePage(Gtk.Box):
         category = self.category
         search = self._search_text
         sortmode = self.sortmode
-        client = self.client
+        client = self.window.client_for(category)
 
         def work():
             return client.list_content(

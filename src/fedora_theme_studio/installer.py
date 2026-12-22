@@ -305,6 +305,8 @@ def find_install_roots(extracted: Path, kind: str) -> list[Path]:
     elif kind == "cursors":
         found = _find_matching_dirs(extracted, _is_cursor_root)
     elif kind == "extensions":
+        if _is_extension_root(extracted):
+            return [extracted]
         found = _find_matching_dirs(extracted, _is_extension_root)
         if not found:
             raise InstallError("Extension invalide : fichier metadata.json introuvable.")
@@ -422,13 +424,17 @@ def install_archive(
     paths: AppPaths,
     manifest: Manifest,
     progress: Progress | None = None,
+    download: dict[str, Any] | None = None,
 ) -> InstalledEntry:
     """Installe une archive déjà téléchargée dans les bons dossiers GNOME."""
     report = progress or (lambda _f, _m: None)
     kind = detect_kind(item, "gtk")
     cid = item_id(item)
     item_name = sanitize_name(str(item.get("name") or archive.stem), "element")
-    download_info = pick_download(item) if item_downloads(item) else {"name": archive.name, "version": ""}
+    if download is not None:
+        download_info = download
+    else:
+        download_info = pick_download(item) if item_downloads(item) else {"name": archive.name, "version": ""}
 
     report(0.05, "Extraction de l'archive…")
     paths.download_cache.mkdir(parents=True, exist_ok=True)
@@ -518,13 +524,18 @@ def install_item(
     paths: AppPaths,
     manifest: Manifest,
     progress: Progress | None = None,
+    download: dict[str, Any] | None = None,
 ) -> InstalledEntry:
-    """Télécharge et installe un élément depuis gnome-look.org."""
+    """Télécharge et installe un élément (fichier choisi ou premier fichier gratuit)."""
     report = progress or (lambda _f, _m: None)
     cid = item_id(item)
     if not cid:
         raise InstallError("Élément invalide (identifiant manquant).")
-    download = pick_download(item)
+    if download is None:
+        download = pick_download(item)
+    price = str(download.get("price") or "0")
+    if price not in {"0", ""}:
+        raise InstallError("Ce fichier est payant et ne peut pas être téléchargé automatiquement.")
     filename = sanitize_name(Path(download["name"]).name, f"element-{cid}")
     dest = paths.download_cache / f"{cid}-{filename}"
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -547,7 +558,9 @@ def install_item(
             expected_md5=download.get("md5", ""),
             expected_size_kb=int(download.get("size_kb") or 0),
         )
-        entry = install_archive(dest, item, paths=paths, manifest=manifest, progress=lambda f, m: report(0.5 + 0.5 * f, m))
+        entry = install_archive(
+            dest, item, paths=paths, manifest=manifest, progress=lambda f, m: report(0.5 + 0.5 * f, m), download=download
+        )
     finally:
         try:
             dest.unlink(missing_ok=True)

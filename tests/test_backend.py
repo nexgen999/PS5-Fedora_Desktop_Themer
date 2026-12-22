@@ -394,6 +394,98 @@ class UpdaterTests(unittest.TestCase):
             with self.assertRaises(updater.UpdateError):
                 updater.apply_update(archive, base / "app")
 
+    def test_ego_client_normalize(self) -> None:
+        from fedora_theme_studio.api import EgoClient
+
+        client = EgoClient()
+        client._shell_version = "49"
+        sample = {
+            "uuid": "demo@example.com",
+            "name": "Demo",
+            "pk": 42,
+            "description": "Une extension de démonstration",
+            "creator": "alice",
+            "downloads": 1234,
+            "link": "/extension/42/demo/",
+            "screenshot": "/extension-data/screenshots/screenshot_42.png",
+            "shell_version_map": {"48": {"pk": 1, "version": 1}, "49": {"pk": 2, "version": 3}},
+        }
+        client._get_json = lambda path, params=None: {  # type: ignore[method-assign]
+            "total": 1,
+            "numpages": 1,
+            "extensions": [sample],
+        }
+        items, total = client.list_content(search="demo", sortmode="alpha", page=0, pagesize=24)
+        self.assertEqual(total, 1)
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertEqual(item["id"], -42)
+        self.assertEqual(item["name"], "Demo")
+        self.assertEqual(item["_source"], "ego")
+        self.assertEqual(item["_uuid"], "demo@example.com")
+        self.assertEqual(item["version"], "3")
+        self.assertTrue(item["previewpic1"].endswith("screenshot_42.png"))
+        self.assertNotIn("downloadlink1", item)
+
+        def fake_content(path, params=None):
+            self.assertEqual(params.get("shell_version"), "49")
+            return {**sample, "download_url": "/download-extension/demo@example.com.shell-extension.zip?version_tag=2"}
+
+        client._get_json = fake_content  # type: ignore[method-assign]
+        full = client.content("demo@example.com")
+        self.assertIn("download-extension/demo@example.com", full["downloadlink1"])
+        self.assertEqual(full["downloadprice1"], "0")
+        from fedora_theme_studio.api import item_id
+
+        self.assertEqual(item_id(full), -42)
+
+    def test_install_archive_uses_given_download(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            paths = AppPaths(data_dir=base / "share", config_dir=base / "config", cache_dir=base / "cache")
+            manifest = Manifest(paths.manifest_file)
+            item = {
+                "id": 500,
+                "name": "Pack",
+                "typeid": 132,
+                "xdg_type": "icons",
+                "downloadlink1": "https://a/one.tar.xz",
+                "downloadname1": "one.tar.xz",
+                "downloadlink2": "https://a/two.tar.xz",
+                "downloadname2": "two.tar.xz",
+            }
+            archive = make_zip(base / "two.zip", {"Two/index.theme": b"[Icon Theme]\nName=Two\n", "Two/apps/a.svg": b"<svg/>"})
+            chosen = {"url": "https://a/two.tar.xz", "name": "two.tar.xz", "price": "0", "version": "2", "size_kb": 10, "md5": ""}
+            entry = install_archive(archive, item, paths=paths, manifest=manifest, download=chosen)
+            self.assertEqual(entry.download_name, "two.tar.xz")
+            self.assertEqual(entry.version, "2")
+            self.assertTrue((paths.icons_dir / "Two" / "index.theme").is_file())
+
+    def test_install_extension_zip_root_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            paths = AppPaths(data_dir=base / "share", config_dir=base / "config", cache_dir=base / "cache")
+            manifest = Manifest(paths.manifest_file)
+            meta = json.dumps({"uuid": "ego@example.com", "name": "EGO"}).encode()
+            archive = make_zip(
+                base / "ego.zip",
+                {
+                    "metadata.json": meta,
+                    "extension.js": b"// js",
+                    "schemas/org.gnome.shell.extensions.ego.gschema.xml": b"<schemalist/>",
+                },
+            )
+            entry = install_archive(
+                archive,
+                {"id": -77, "name": "EGO", "typeid": 156, "xdg_type": "gnome_shell_extensions"},
+                paths=paths,
+                manifest=manifest,
+            )
+            self.assertEqual(entry.kind, "extensions")
+            self.assertEqual(entry.id, -77)
+            self.assertTrue((paths.extensions_dir / "ego@example.com" / "metadata.json").is_file())
+            self.assertTrue((paths.extensions_dir / "ego@example.com" / "extension.js").is_file())
+
     def test_asset_contains_minimal_files(self) -> None:
         """L'archive de release ne doit contenir que le code nécessaire."""
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
@@ -722,6 +814,10 @@ class SystemConfigTests(unittest.TestCase):
 
 class ConfigTests(unittest.TestCase):
     def test_helpers(self) -> None:
+        from fedora_theme_studio.config import CATEGORIES
+
+        self.assertTrue(any(c.source == "ego" and c.key == "ego" for c in CATEGORIES))
+        self.assertTrue(any(c.source == "ocs" for c in CATEGORIES))
         self.assertEqual(detect_kind({"typeid": 134}, "gtk"), "shell")
         self.assertEqual(detect_kind({"xdg_type": "cursors"}, "gtk"), "cursors")
         self.assertEqual(detect_kind({"typeid": 566}, "gtk"), "gtk")
