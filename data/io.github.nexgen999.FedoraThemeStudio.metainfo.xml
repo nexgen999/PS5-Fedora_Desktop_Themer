@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.9" date="2026-12-22">
+      <description>
+        <p>Nouvelle icône de l'application (palette et pinceau), identique pour le dépôt, le lanceur et la page À propos.</p>
+      </description>
+    </release>
     <release version="0.1.8" date="2026-12-22">
       <description>
         <p>Fonds d'écran système et dossier Images, options d'adaptation à l'écran, langue française et anglaise, et barre latérale dans Installés.</p>

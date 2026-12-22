@@ -9,7 +9,7 @@
 set -euo pipefail
 
 APP_ID="io.github.nexgen999.FedoraThemeStudio"
-APP_VERSION="0.1.8"
+APP_VERSION="0.1.9"
 REPO="nexgen999/PS5-Fedora_Desktop_Themer"
 PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}"
 BIN_DIR="$HOME/.local/bin"

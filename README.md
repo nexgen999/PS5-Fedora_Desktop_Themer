@@ -2,10 +2,12 @@
 
 <p align="center">
   <img src="data/io.github.nexgen999.FedoraThemeStudio.png" alt="Icône Fedora Theme Studio" width="128" height="128">
+
+  <sub>Icône : « Theme » par TraYse101, [icon-icons.com](https://icon-icons.com/icon/theme/20133).</sub>
 </p>
 
 <p align="center">
-  <strong>Version 0.1.8</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
+  <strong>Version 0.1.9</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
 </p>
 
 Application de bureau qui télécharge et installe depuis [gnome-look.org](https://www.gnome-look.org) et [extensions.gnome.org](https://extensions.gnome.org)
@@ -40,7 +42,7 @@ Le script :
 1. vérifie les composants Fedora nécessaires et **les installe automatiquement** avec
    `sudo dnf install -y python3-gobject gtk4 libadwaita vte291-gtk4` (mot de passe demandé via
    `pkexec` en session graphique, sinon `sudo`) ;
-2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.8.zip`,
+2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.9.zip`,
    code + données, sans documentation ni dépôt complet), ou clone le dépôt en dernier recours ;
 3. installe l'application dans `~/.local/share/fedora-theme-studio/app`, le lanceur
    `~/.local/bin/fedora-theme-studio`, l'entrée de menu, l'icône d'éditeur de thème et le fichier appstream.

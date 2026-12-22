@@ -1,4 +1,4 @@
-# Guide d'utilisation — Fedora Theme Studio 0.1.8
+# Guide d'utilisation — Fedora Theme Studio 0.1.9
 
 Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
 
