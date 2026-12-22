@@ -46,136 +46,138 @@ def confirm_uninstall(parent: Gtk.Widget, item_name: str, on_confirm: Callable[[
     dialog.present(parent)
 
 
-class ChangelogWindow(Adw.Window):
-    """Fenêtre séparée du journal des modifications."""
+def _md_to_pango(text: str) -> str:
+    """Convertit le markdown simple du changelog (**gras**, *italique*, `code`) en balisage Pango."""
+    escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    import re as _re
 
-    def __init__(self, parent: Gtk.Window | None = None) -> None:
-        super().__init__(title="Journal des modifications")
-        if parent is not None:
-            self.set_transient_for(parent)
-        self.set_default_size(720, 720)
-        self.set_size_request(520, 420)
-        toolbar = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-        header.set_title_widget(Adw.WindowTitle(title="Journal des modifications", subtitle=f"Version actuelle : {__version__}"))
-        toolbar.add_top_bar(header)
-
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_vexpand(True)
-        clamp = Adw.Clamp()
-        clamp.set_maximum_size(560)
-        clamp.set_margin_top(18)
-        clamp.set_margin_bottom(18)
-        clamp.set_margin_start(18)
-        clamp.set_margin_end(18)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        for kind, text in parse_changelog_blocks(read_changelog()):
-            if kind == "version":
-                label = make_label(text, css=("title-3",))
-                label.set_margin_top(10)
-                box.append(label)
-            elif kind == "date":
-                box.append(make_label(text, css=("dim-label", "caption")))
-            elif kind == "section":
-                label = make_label(text, css=("heading",))
-                label.set_margin_top(6)
-                box.append(label)
-            elif kind == "item":
-                box.append(make_label(f"•  {text}", wrap=True))
-            else:
-                box.append(make_label(text, wrap=True, css=("dim-label",)))
-        if box.get_first_child() is None:
-            box.append(make_label("Aucune entrée dans le changelog.", css=("dim-label",)))
-        clamp.set_child(box)
-        scroller.set_child(clamp)
-        toolbar.set_content(scroller)
-        self.set_content(toolbar)
+    escaped = _re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escaped)
+    escaped = _re.sub(r"(?<!\*)\*(?!\s)(.+?)(?<!\s)\*(?!\*)", r"<i>\1</i>", escaped)
+    escaped = _re.sub(r"`(.+?)`", r"<tt>\1</tt>", escaped)
+    return escaped
 
 
-class AboutWindow(Adw.Window):
-    """Fenêtre séparée « À propos »."""
+def _markdown_label(text: str, **kwargs) -> Gtk.Label:
+    label = make_label("", **kwargs)
+    label.set_markup(_md_to_pango(text))
+    return label
 
-    def __init__(self, parent: Gtk.Window | None = None) -> None:
-        super().__init__(title=f"À propos de {__app_name__}")
-        if parent is not None:
-            self.set_transient_for(parent)
-        self.set_default_size(560, 620)
-        self.set_size_request(420, 420)
 
-        toolbar = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-        header.set_title_widget(Adw.WindowTitle(title="À propos", subtitle=__app_name__))
-        toolbar.add_top_bar(header)
-
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_vexpand(True)
-        clamp = Adw.Clamp()
-        clamp.set_maximum_size(480)
-        clamp.set_margin_top(24)
-        clamp.set_margin_bottom(24)
-        clamp.set_margin_start(18)
-        clamp.set_margin_end(18)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.set_halign(Gtk.Align.FILL)
-
-        icon_path = Path(__file__).resolve().parents[2] / "data" / "io.github.nexgen999.FedoraThemeStudio.png"
-        if icon_path.is_file():
-            picture = Gtk.Picture.new_for_filename(str(icon_path))
-            picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-            picture.set_size_request(128, 128)
-            picture.set_halign(Gtk.Align.CENTER)
-            box.append(picture)
+def build_changelog_content() -> Gtk.Widget:
+    """Contenu défilant du journal des modifications (affiché dans la fenêtre principale)."""
+    scroller = Gtk.ScrolledWindow()
+    scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroller.set_vexpand(True)
+    scroller.set_hexpand(True)
+    clamp = Adw.Clamp()
+    clamp.set_maximum_size(760)
+    clamp.set_margin_top(20)
+    clamp.set_margin_bottom(28)
+    clamp.set_margin_start(18)
+    clamp.set_margin_end(18)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    for kind, text in parse_changelog_blocks(read_changelog()):
+        if kind == "version":
+            label = _markdown_label(text, css=("title-2",))
+            label.set_margin_top(12)
+            box.append(label)
+        elif kind == "date":
+            box.append(make_label(text, css=("dim-label", "caption")))
+        elif kind == "section":
+            label = _markdown_label(text, css=("heading",))
+            label.set_margin_top(8)
+            box.append(label)
+        elif kind == "item":
+            label = _markdown_label(f"•  {text}", wrap=True)
+            label.set_margin_start(6)
+            box.append(label)
         else:
-            icon = Gtk.Image.new_from_icon_name("applications-graphics-symbolic")
-            icon.set_pixel_size(96)
-            icon.set_halign(Gtk.Align.CENTER)
-            box.append(icon)
+            box.append(_markdown_label(text, wrap=True, css=("dim-label",)))
+    if box.get_first_child() is None:
+        box.append(make_label("Aucune entrée dans le changelog.", css=("dim-label",)))
+    clamp.set_child(box)
+    scroller.set_child(clamp)
+    return scroller
 
-        title = make_label(__app_name__, css=("title-1",))
-        title.set_halign(Gtk.Align.CENTER)
-        box.append(title)
-        version = make_label(f"Version {__version__}", css=("dim-label",))
-        version.set_halign(Gtk.Align.CENTER)
-        box.append(version)
-        box.append(
-            make_label(
-                "Téléchargez et installez des thèmes GTK, GNOME Shell, des icônes, des curseurs, "
-                "des fonds d'écran et des extensions depuis gnome-look.org, avec aperçus, terminal "
-                "intégré, barres de progression et mises à jour automatiques.",
-                wrap=True,
-                css=("body",),
-                justify="center",
-            )
-        )
 
-        links = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        links.set_halign(Gtk.Align.CENTER)
-        links.set_margin_top(6)
-        for label, uri in (
-            ("Dépôt GitHub", f"https://github.com/{GITHUB_REPO}"),
-            ("Signaler un problème", f"https://github.com/{GITHUB_REPO}/issues"),
-        ):
-            link = Gtk.LinkButton(uri=uri)
-            link.set_label(label)
-            link.add_css_class("pill")
-            links.append(link)
-        box.append(links)
+def build_about_content() -> Gtk.Widget:
+    """Contenu de la page « À propos » (affichée dans la fenêtre principale)."""
+    scroller = Gtk.ScrolledWindow()
+    scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroller.set_vexpand(True)
+    scroller.set_hexpand(True)
+    clamp = Adw.Clamp()
+    clamp.set_maximum_size(560)
+    clamp.set_margin_top(28)
+    clamp.set_margin_bottom(28)
+    clamp.set_margin_start(18)
+    clamp.set_margin_end(18)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
 
-        credits = make_label(
-            "Développé par nexgen999 · Licence MIT · Interface GTK 4 et Libadwaita pour Fedora 45 sous GNOME.",
-            css=("dim-label", "caption"),
+    icon_path = next(
+        (
+            parent / "data" / "io.github.nexgen999.FedoraThemeStudio.png"
+            for parent in Path(__file__).resolve().parents
+            if (parent / "data" / "io.github.nexgen999.FedoraThemeStudio.png").is_file()
+        ),
+        Path(""),
+    )
+    if icon_path.is_file():
+        picture = Gtk.Picture.new_for_filename(str(icon_path))
+        picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        picture.set_size_request(128, 128)
+        picture.set_halign(Gtk.Align.CENTER)
+        box.append(picture)
+    else:
+        icon = Gtk.Image.new_from_icon_name("applications-graphics-symbolic")
+        icon.set_pixel_size(96)
+        icon.set_halign(Gtk.Align.CENTER)
+        box.append(icon)
+
+    title = make_label(__app_name__, css=("title-1",))
+    title.set_halign(Gtk.Align.CENTER)
+    box.append(title)
+    version = make_label(f"Version {__version__}", css=("dim-label",))
+    version.set_halign(Gtk.Align.CENTER)
+    box.append(version)
+    box.append(
+        make_label(
+            "Téléchargez et installez des thèmes GTK, GNOME Shell, des icônes, des curseurs, "
+            "des fonds d'écran et des extensions depuis gnome-look.org, avec aperçus, terminal "
+            "intégré, barres de progression et mises à jour automatiques.",
             wrap=True,
+            css=("body",),
             justify="center",
+            xalign=0.5,
         )
-        credits.set_margin_top(6)
-        box.append(credits)
+    )
 
-        clamp.set_child(box)
-        scroller.set_child(clamp)
-        toolbar.set_content(scroller)
-        self.set_content(toolbar)
+    links = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+    links.set_halign(Gtk.Align.CENTER)
+    links.set_margin_top(6)
+    for label, uri in (
+        ("Dépôt GitHub", f"https://github.com/{GITHUB_REPO}"),
+        ("Signaler un problème", f"https://github.com/{GITHUB_REPO}/issues"),
+    ):
+        link = Gtk.LinkButton(uri=uri)
+        link.set_label(label)
+        link.add_css_class("pill")
+        links.append(link)
+    box.append(links)
+
+    credits = make_label(
+        "Développé par nexgen999 · Licence MIT · Interface GTK 4 et Libadwaita pour Fedora 45 sous GNOME.",
+        css=("dim-label", "caption"),
+        wrap=True,
+        justify="center",
+        xalign=0.5,
+    )
+    credits.set_margin_top(6)
+    box.append(credits)
+
+    clamp.set_child(box)
+    scroller.set_child(clamp)
+    return scroller
 
 
 class ItemDialog(Adw.Dialog):
@@ -479,8 +481,3 @@ class ItemDialog(Adw.Dialog):
         self._show_error(str(error) or "Erreur inconnue pendant la désinstallation.")
 
 
-def show_about(parent: Gtk.Window | None = None) -> AboutWindow:
-    """Ouvre la fenêtre « À propos »."""
-    about = AboutWindow(parent)
-    about.present()
-    return about

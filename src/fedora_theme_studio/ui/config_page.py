@@ -1,4 +1,4 @@
-"""Page « Configurer » : choisir et appliquer thèmes, icônes, curseurs, fonds et extensions."""
+"""Page « Configurer » : barre latérale par catégorie, liste défilante et aperçu."""
 
 from __future__ import annotations
 
@@ -15,8 +15,6 @@ from .. import system_config  # noqa: E402
 from ..config import KIND_ICONS  # noqa: E402
 from ..scanner import FoundItem, default_items, scan_installed  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
-
-INVALID_LIST_POSITION = getattr(Gtk, "INVALID_LIST_POSITION", 4294967295)
 
 
 def item_value(item: FoundItem) -> str:
@@ -36,148 +34,237 @@ def _set_picture(picture: Gtk.Picture, path: str) -> bool:
         return False
 
 
-class ChoiceSection(Gtk.Box):
-    """Section pour choisir un thème (GTK, Shell, icônes, curseurs) et l'appliquer."""
+def _make_preview_frame(picture: Gtk.Picture, height: int = 190) -> Gtk.ScrolledWindow:
+    """Cadre à hauteur fixe qui coupe l'image d'aperçu (évite qu'elle prenne tout l'écran)."""
+    picture.set_content_fit(Gtk.ContentFit.COVER)
+    picture.set_can_shrink(True)
+    picture.set_hexpand(True)
+    picture.set_vexpand(True)
+    picture.add_css_class("preview-picture")
+    frame = Gtk.ScrolledWindow()
+    frame.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
+    frame.set_size_request(-1, height)
+    frame.set_hexpand(True)
+    frame.set_vexpand(False)
+    frame.add_css_class("preview-frame")
+    frame.set_child(picture)
+    return frame
+
+
+def _make_thumb(item: FoundItem, size: int = 46) -> Gtk.Widget:
+    """Petite vignette (image du thème) ou icône de catégorie."""
+    if not item.is_default and item.preview and Path(item.preview).is_file():
+        picture = Gtk.Picture.new_for_filename(item.preview)
+        picture.set_content_fit(Gtk.ContentFit.COVER)
+        picture.set_size_request(size, size)
+        picture.add_css_class("item-thumb")
+        picture.set_valign(Gtk.Align.CENTER)
+        return picture
+    image = Gtk.Image.new_from_icon_name(KIND_ICONS.get(item.kind, "folder-symbolic"))
+    image.set_pixel_size(28)
+    image.set_valign(Gtk.Align.CENTER)
+    wrapper = Gtk.CenterBox()
+    wrapper.set_size_request(size, size)
+    wrapper.add_css_class("item-thumb-icon")
+    wrapper.set_center_widget(image)
+    wrapper.set_valign(Gtk.Align.CENTER)
+    return wrapper
+
+
+class _BasePane(Gtk.Box):
+    """En-tête commun : titre, réglage actuel, bouton Appliquer."""
 
     def __init__(self, page: "ConfigPage", kind: str, title: str, hint: str, icon_name: str) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.page = page
         self.kind = kind
-        self._items: list[FoundItem] = []
-        self._current_value = ""
-        self._updating = False
+        self.set_margin_top(18)
+        self.set_margin_bottom(18)
+        self.set_margin_start(20)
+        self.set_margin_end(20)
 
-        self.add_css_class("config-card")
-        self.set_margin_top(2)
-
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         icon = Gtk.Image.new_from_icon_name(icon_name)
+        icon.set_pixel_size(24)
         icon.set_valign(Gtk.Align.CENTER)
-        header.append(icon)
-        title_label = make_label(title, css=("heading",))
-        title_label.set_valign(Gtk.Align.CENTER)
-        header.append(title_label)
-        self.current_label = make_label("Actuel : …", css=("dim-label", "caption"), ellipsize="end")
-        self.current_label.set_hexpand(True)
-        self.current_label.set_valign(Gtk.Align.CENTER)
-        self.current_label.set_xalign(1.0)
-        header.append(self.current_label)
-        self.append(header)
+        icon.add_css_class("config-pane-icon")
+        head.append(icon)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        titles.set_hexpand(True)
+        titles.append(make_label(title, css=("title-2",)))
+        titles.append(make_label(hint, css=("dim-label", "caption"), wrap=True))
+        head.append(titles)
+        self.current_label = make_label("Actuel : …", css=("current-pill",))
+        self.current_label.set_valign(Gtk.Align.START)
+        self.current_label.set_wrap(False)
+        self.current_label.set_tooltip_text("Réglage actuel de GNOME")
+        head.append(self.current_label)
+        self.append(head)
 
-        self.append(make_label(hint, css=("dim-label", "caption"), wrap=True))
+    def set_current(self, text: str) -> None:
+        self.current_label.set_text(f"Actuel : {text or 'inconnu'}")
 
-        controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        left.set_hexpand(True)
-        self.dropdown = Gtk.DropDown.new_from_strings(["Aucun élément trouvé"])
-        self.dropdown.set_sensitive(False)
-        self.dropdown.connect("notify::selected", self._on_selected)
-        left.append(self.dropdown)
-        action_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.apply_button = make_button("Appliquer", "emblem-ok-symbolic", css=("suggested-action", "pill"))
+    def _action_row(self, apply_label: str = "Appliquer") -> Gtk.Box:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.apply_button = make_button(apply_label, "emblem-ok-symbolic", css=("suggested-action", "pill"))
         self.apply_button.set_sensitive(False)
-        self.apply_button.connect("clicked", self._on_apply)
-        action_row.append(self.apply_button)
+        row.append(self.apply_button)
         self.status_label = make_label("", css=("dim-label", "caption"), ellipsize="end")
         self.status_label.set_hexpand(True)
         self.status_label.set_valign(Gtk.Align.CENTER)
-        action_row.append(self.status_label)
-        left.append(action_row)
-        controls.append(left)
+        row.append(self.status_label)
+        return row
 
-        self.preview = Gtk.Picture()
-        self.preview.set_content_fit(Gtk.ContentFit.COVER)
-        self.preview.set_can_shrink(True)
-        self.preview.set_size_request(190, 108)
-        self.preview.add_css_class("preview-picture")
-        self.preview.set_visible(False)
-        controls.append(self.preview)
-        self.append(controls)
-        self._items_map: list[FoundItem] = []
 
-    # -- données ------------------------------------------------------------
-    def update(self, items: list[FoundItem], current: str) -> None:
+class ChoicePane(_BasePane):
+    """Catégorie à choix unique (thème GTK, Shell, icônes, curseurs) avec aperçu en dessous."""
+
+    def __init__(self, page: "ConfigPage", kind: str, title: str, hint: str, icon_name: str) -> None:
+        super().__init__(page, kind, title, hint, icon_name)
+        self._items: list[FoundItem] = []
+        self._rows: list[Gtk.ListBoxRow] = []
+        self._updating = False
+        self._selected: FoundItem | None = None
+
+        self.listbox = Gtk.ListBox()
+        self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.listbox.add_css_class("boxed-list")
+        self.listbox.connect("row-selected", self._on_row_selected)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        scroller.set_child(self.listbox)
+        scroller.add_css_class("config-list-scroll")
+        self.append(scroller)
+
+        self.empty_label = make_label("Aucun élément trouvé.", css=("dim-label",), wrap=True)
+        self.empty_label.set_visible(False)
+        self.append(self.empty_label)
+
+        # Aperçu sous la liste
+        self.preview_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.preview_card.add_css_class("preview-card")
+        self.preview_picture = Gtk.Picture()
+        self.preview_frame = _make_preview_frame(self.preview_picture, 190)
+        self.preview_frame.set_visible(False)
+        self.preview_placeholder = make_label(
+            "Aperçu indisponible pour cet élément.", css=("dim-label", "caption"), justify="center", xalign=0.5
+        )
+        self.preview_placeholder.set_size_request(-1, 190)
+        self.preview_placeholder.set_valign(Gtk.Align.CENTER)
+        self.preview_placeholder.set_vexpand(False)
+        self.preview_card.append(self.preview_frame)
+        self.preview_card.append(self.preview_placeholder)
+        self.preview_caption = make_label("", css=("dim-label", "caption"), ellipsize="end")
+        self.preview_card.append(self.preview_caption)
+        self.append(self.preview_card)
+
+        self.append(self._action_row())
+        self.apply_button.connect("clicked", self._on_apply)
+
+    def set_data(self, items: list[FoundItem], current: str) -> None:
         self._items = items
-        self._current_value = current or ""
-        self.current_label.set_text(f"Actuel : {current or 'inconnu'}")
+        self.set_current(current)
         self._updating = True
         try:
-            if not items:
-                self._items_map = []
-                self.dropdown.set_model(Gtk.StringList.new(["Aucun élément trouvé"]))
-                self.dropdown.set_sensitive(False)
-                self.dropdown.set_selected(0)
-                self.apply_button.set_sensitive(False)
-                self.preview.set_visible(False)
-                return
-            labels = [
-                f"{item.name}  ({item.detail})" if item.is_default and item.detail else item.name
-                for item in items
-            ]
-            self._items_map = items
-            self.dropdown.set_model(Gtk.StringList.new(labels))
-            self.dropdown.set_sensitive(True)
-            self.apply_button.set_sensitive(True)
-            target = 0
-            for index, item in enumerate(items):
-                if item_value(item) == current:
-                    target = index
+            while True:
+                child = self.listbox.get_first_child()
+                if child is None:
                     break
+                self.listbox.remove(child)
+            self._rows.clear()
+            self.empty_label.set_visible(not items)
+            for item in items:
+                row = Gtk.ListBoxRow()
+                row.item = item  # type: ignore[attr-defined]
+                box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+                box.set_margin_top(8)
+                box.set_margin_bottom(8)
+                box.set_margin_start(10)
+                box.set_margin_end(10)
+                box.append(_make_thumb(item))
+                texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                texts.set_hexpand(True)
+                texts.set_valign(Gtk.Align.CENTER)
+                texts.append(make_label(item.name, css=("heading",), ellipsize="end"))
+                subtitle = item.detail or ("Installé" if item.managed else "Détecté sur le système")
+                if not item.is_default and item.path:
+                    subtitle = f"{subtitle} · {Path(item.path).name}"
+                texts.append(make_label(subtitle, css=("dim-label", "caption"), ellipsize="end"))
+                box.append(texts)
+                if not item.is_default and item_value(item) == current:
+                    badge = make_label("Actuel", css=("badge-current", "caption"))
+                    badge.set_valign(Gtk.Align.CENTER)
+                    box.append(badge)
+                row.set_child(box)
+                self.listbox.append(row)
+                self._rows.append(row)
+            target_row: Gtk.ListBoxRow | None = None
+            for row in self._rows:
+                item = row.item  # type: ignore[attr-defined]
+                if item_value(item) == current or item.name == current:
+                    target_row = row
+                    break
+            if target_row is None and self._rows:
+                target_row = self._rows[0]
+            if target_row is not None:
+                self.listbox.select_row(target_row)
+                self._selected = target_row.item  # type: ignore[attr-defined]
+                self.apply_button.set_sensitive(True)
+                self._update_preview(self._selected)
             else:
-                for index, item in enumerate(items):
-                    if item.name == current:
-                        target = index
-                        break
-            self.dropdown.set_selected(target)
-            self._update_preview(target)
+                self._selected = None
+                self.apply_button.set_sensitive(False)
+                self._update_preview(None)
         finally:
             self._updating = False
 
     def select_value(self, value: str) -> bool:
-        for index, item in enumerate(self._items_map):
+        for row in self._rows:
+            item = row.item  # type: ignore[attr-defined]
             if item_value(item) == value or item.name == value or item.path == value:
-                self._updating = True
-                try:
-                    self.dropdown.set_selected(index)
-                finally:
-                    self._updating = False
-                self._update_preview(index)
+                self.listbox.select_row(row)
                 return True
-        # « Adwaita » doit aussi trouver « Adwaita (par défaut) ».
-        for index, item in enumerate(self._items_map):
+        for row in self._rows:
+            item = row.item  # type: ignore[attr-defined]
             if item.is_default and value.lower().startswith(item_value(item).lower()):
-                self._updating = True
-                try:
-                    self.dropdown.set_selected(index)
-                finally:
-                    self._updating = False
-                self._update_preview(index)
+                self.listbox.select_row(row)
                 return True
         return False
 
-    def _update_preview(self, index: int) -> None:
-        if 0 <= index < len(self._items_map):
-            item = self._items_map[index]
-            visible = not item.is_default and _set_picture(self.preview, item.preview)
-            self.preview.set_visible(visible)
-        else:
-            self.preview.set_visible(False)
-
-    def _selected_item(self) -> FoundItem | None:
-        index = self.dropdown.get_selected()
-        if index == INVALID_LIST_POSITION or index < 0 or index >= len(self._items_map):
-            return None
-        return self._items_map[index]
-
-    def _on_selected(self, dropdown, _pspec) -> None:
+    def _on_row_selected(self, _listbox, row: Gtk.ListBoxRow | None) -> None:
         if self._updating:
             return
-        index = dropdown.get_selected()
-        if index != INVALID_LIST_POSITION and index >= 0:
-            self._update_preview(index)
+        item = getattr(row, "item", None) if row is not None else None
+        self._selected = item
+        self.apply_button.set_sensitive(item is not None)
+        self.status_label.set_text("")
+        self._update_preview(item)
+
+    def _update_preview(self, item: FoundItem | None) -> None:
+        if item is None:
+            self.preview_frame.set_visible(False)
+            self.preview_placeholder.set_visible(True)
+            self.preview_placeholder.set_text("Sélectionnez un élément pour voir son aperçu.")
+            self.preview_caption.set_text("")
+            return
+        has_picture = not item.is_default and _set_picture(self.preview_picture, item.preview)
+        self.preview_frame.set_visible(has_picture)
+        self.preview_placeholder.set_visible(not has_picture)
+        if has_picture:
+            self.preview_placeholder.set_text("")
+        elif item.is_default:
+            self.preview_placeholder.set_text(f"{item.name} — réglage par défaut de GNOME")
+        else:
+            self.preview_placeholder.set_text("Aucune image d'aperçu dans ce thème.")
+        caption = item.name
+        if item.path:
+            caption = f"{caption} · {item.path}"
+        self.preview_caption.set_text(caption)
 
     def _on_apply(self, *_args) -> None:
-        item = self._selected_item()
+        item = self._selected
         if item is None:
             return
         value = item_value(item)
@@ -212,39 +299,22 @@ class ChoiceSection(Gtk.Box):
         self.page.window.toast(message)
 
 
-class WallpaperSection(Gtk.Box):
-    """Choix d'un fond d'écran avec vignettes."""
+class WallpaperPane(_BasePane):
+    """Fonds d'écran : grille de vignettes défilante et grand aperçu en dessous."""
 
     MAX_WALLPAPERS = 60
 
     def __init__(self, page: "ConfigPage") -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.page = page
-        self.add_css_class("config-card")
+        super().__init__(
+            page,
+            "wallpapers",
+            "Fond d'écran",
+            "Cliquez sur une image puis sur « Appliquer le fond d'écran ».",
+            "image-x-generic-symbolic",
+        )
         self._items: list[FoundItem] = []
         self._selected: FoundItem | None = None
         self._buttons: dict[str, Gtk.Button] = {}
-
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        icon = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
-        icon.set_valign(Gtk.Align.CENTER)
-        header.append(icon)
-        title = make_label("Fond d'écran", css=("heading",))
-        title.set_valign(Gtk.Align.CENTER)
-        header.append(title)
-        self.current_label = make_label("Actuel : …", css=("dim-label", "caption"), ellipsize="end")
-        self.current_label.set_hexpand(True)
-        self.current_label.set_xalign(1.0)
-        self.current_label.set_valign(Gtk.Align.CENTER)
-        header.append(self.current_label)
-        self.append(header)
-        self.append(
-            make_label(
-                "Cliquez sur une image puis sur « Appliquer » pour définir le fond d'écran du bureau.",
-                css=("dim-label", "caption"),
-                wrap=True,
-            )
-        )
 
         self.flowbox = Gtk.FlowBox()
         self.flowbox.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -254,31 +324,51 @@ class WallpaperSection(Gtk.Box):
         self.flowbox.set_row_spacing(8)
         self.flowbox.set_column_spacing(8)
         self.flowbox.set_valign(Gtk.Align.START)
-        self.flowbox.set_margin_top(4)
-        self.append(self.flowbox)
+        self.flowbox.set_halign(Gtk.Align.FILL)
+        self.flowbox.set_margin_top(2)
+        self.flowbox.set_margin_bottom(2)
+        self.flowbox.set_margin_start(2)
+        self.flowbox.set_margin_end(2)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        scroller.set_child(self.flowbox)
+        scroller.add_css_class("config-list-scroll")
+        self.append(scroller)
 
-        self.empty_label = make_label("Aucun fond d'écran trouvé dans ~/.local/share/backgrounds.", css=("dim-label",), wrap=True)
+        self.empty_label = make_label(
+            "Aucun fond d'écran trouvé dans ~/.local/share/backgrounds.", css=("dim-label",), wrap=True
+        )
         self.empty_label.set_visible(False)
         self.append(self.empty_label)
 
-        action_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.apply_button = make_button("Appliquer le fond d'écran", "emblem-ok-symbolic", css=("suggested-action", "pill"))
-        self.apply_button.set_sensitive(False)
-        self.apply_button.connect("clicked", self._on_apply)
-        action_row.append(self.apply_button)
-        self.selected_label = make_label("", css=("dim-label", "caption"), ellipsize="end")
-        self.selected_label.set_hexpand(True)
-        self.selected_label.set_valign(Gtk.Align.CENTER)
-        action_row.append(self.selected_label)
-        self.append(action_row)
+        self.preview_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.preview_card.add_css_class("preview-card")
+        self.preview_picture = Gtk.Picture()
+        self.preview_frame = _make_preview_frame(self.preview_picture, 190)
+        self.preview_frame.set_visible(False)
+        self.preview_placeholder = make_label(
+            "Cliquez sur une vignette pour voir l'aperçu.", css=("dim-label", "caption"), justify="center", xalign=0.5
+        )
+        self.preview_placeholder.set_size_request(-1, 190)
+        self.preview_placeholder.set_valign(Gtk.Align.CENTER)
+        self.preview_placeholder.set_vexpand(False)
+        self.preview_card.append(self.preview_frame)
+        self.preview_card.append(self.preview_placeholder)
+        self.preview_caption = make_label("", css=("dim-label", "caption"), ellipsize="end")
+        self.preview_card.append(self.preview_caption)
+        self.append(self.preview_card)
 
-    def update(self, items: list[FoundItem], current: str) -> None:
+        self.append(self._action_row("Appliquer le fond d'écran"))
+        self.apply_button.connect("clicked", self._on_apply)
+
+    def set_data(self, items: list[FoundItem], current: str) -> None:
         self._items = items[: self.MAX_WALLPAPERS]
         self._buttons.clear()
         self._selected = None
-        self._selected_uri = ""
         current_path = system_config.preview_uri(current) if current else ""
-        self.current_label.set_text(f"Actuel : {Path(current_path).name if current_path else 'inconnu'}")
+        self.set_current(Path(current_path).name if current_path else "inconnu")
         while True:
             child = self.flowbox.get_first_child()
             if child is None:
@@ -286,7 +376,8 @@ class WallpaperSection(Gtk.Box):
             self.flowbox.remove(child)
         self.empty_label.set_visible(not self._items)
         self.apply_button.set_sensitive(False)
-        self.selected_label.set_text("")
+        self.status_label.set_text("")
+        self._update_preview(None)
         for item in self._items:
             button = Gtk.Button()
             button.add_css_class("flat")
@@ -295,7 +386,7 @@ class WallpaperSection(Gtk.Box):
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             picture = Gtk.Picture()
             picture.set_content_fit(Gtk.ContentFit.COVER)
-            picture.set_size_request(170, 100)
+            picture.set_size_request(150, 88)
             picture.set_hexpand(True)
             picture.add_css_class("preview-picture")
             _set_picture(picture, item.preview or item.path)
@@ -314,11 +405,23 @@ class WallpaperSection(Gtk.Box):
             other.remove_css_class("selected-wallpaper")
         button.add_css_class("selected-wallpaper")
         self._selected = item
-        self._selected_uri = ""
         self.apply_button.set_sensitive(True)
-        self.selected_label.set_text(item.name)
+        self._update_preview(item)
+
+    def _update_preview(self, item: FoundItem | None) -> None:
+        if item is None:
+            self.preview_frame.set_visible(False)
+            self.preview_placeholder.set_visible(True)
+            self.preview_placeholder.set_text("Cliquez sur une vignette pour voir l'aperçu.")
+            self.preview_caption.set_text("")
+            return
+        has_picture = _set_picture(self.preview_picture, item.preview or item.path)
+        self.preview_frame.set_visible(has_picture)
+        self.preview_placeholder.set_visible(not has_picture)
+        self.preview_caption.set_text(item.name)
 
     def _on_pick(self, _button, item: FoundItem, button: Gtk.Button) -> None:
+        self.status_label.set_text("")
         self._mark_selected(item, button)
 
     def select_value(self, value: str) -> bool:
@@ -345,7 +448,7 @@ class WallpaperSection(Gtk.Box):
     def _on_applied(self, item: FoundItem, result: system_config.CommandResult) -> None:
         self.apply_button.set_sensitive(True)
         if result.ok:
-            self.selected_label.set_text(result.message)
+            self.status_label.set_text(result.message)
             self.page.window.toast(result.message or "Fond d'écran appliqué")
             self.page.window.journal.append(f"Fond d'écran « {item.name} » appliqué.")
             self.page.refresh_current()
@@ -355,44 +458,36 @@ class WallpaperSection(Gtk.Box):
     def _on_error(self, error: Exception) -> None:
         self.apply_button.set_sensitive(True)
         message = str(error) or "Échec de l'application."
+        self.status_label.set_text(message)
         self.page.window.journal.append(f"ERREUR : {message}")
         self.page.window.toast(message)
 
 
-class ExtensionsSection(Gtk.Box):
-    """Activation / désactivation des extensions GNOME Shell installées."""
+class ExtensionsPane(_BasePane):
+    """Activation / désactivation des extensions GNOME Shell."""
 
     def __init__(self, page: "ConfigPage") -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.page = page
-        self.add_css_class("config-card")
+        super().__init__(
+            page,
+            "extensions",
+            "Extensions GNOME",
+            "Activez ou désactivez une extension. Une déconnexion peut être nécessaire pour qu'elle apparaisse.",
+            "application-x-addon-symbolic",
+        )
         self._rows: dict[str, tuple[Gtk.Switch, FoundItem]] = {}
         self._updating = False
 
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        icon = Gtk.Image.new_from_icon_name("application-x-addon-symbolic")
-        icon.set_valign(Gtk.Align.CENTER)
-        header.append(icon)
-        title = make_label("Extensions GNOME", css=("heading",))
-        title.set_valign(Gtk.Align.CENTER)
-        header.append(title)
-        self.count_label = make_label("", css=("dim-label", "caption"), ellipsize="end")
-        self.count_label.set_hexpand(True)
-        self.count_label.set_xalign(1.0)
-        header.append(self.count_label)
-        self.append(header)
-        self.append(
-            make_label(
-                "Activez ou désactivez une extension. Une déconnexion peut être nécessaire pour qu'elle apparaisse.",
-                css=("dim-label", "caption"),
-                wrap=True,
-            )
-        )
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
         self.listbox.add_css_class("boxed-list")
-        self.listbox.set_margin_top(4)
-        self.append(self.listbox)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        scroller.set_child(self.listbox)
+        scroller.add_css_class("config-list-scroll")
+        self.append(scroller)
+
         self.empty_label = make_label(
             "Aucune extension GNOME trouvée dans ~/.local/share/gnome-shell/extensions.",
             css=("dim-label",),
@@ -401,7 +496,8 @@ class ExtensionsSection(Gtk.Box):
         self.empty_label.set_visible(False)
         self.append(self.empty_label)
 
-    def update(self, items: list[FoundItem], enabled: set[str]) -> None:
+    def set_data(self, items: list[FoundItem], enabled: set[str]) -> None:
+        self.set_current(f"{len(enabled)} activée(s)")
         self._updating = True
         try:
             while True:
@@ -411,7 +507,6 @@ class ExtensionsSection(Gtk.Box):
                 self.listbox.remove(child)
             self._rows.clear()
             self.empty_label.set_visible(not items)
-            self.count_label.set_text(f"{len(items)} extension(s)" if items else "")
             for item in items:
                 row = Adw.ActionRow()
                 row.set_title(item.name)
@@ -468,71 +563,133 @@ class ExtensionsSection(Gtk.Box):
         self.page.window.toast(message)
 
 
+class _ConfigSidebar(Gtk.Box):
+    """Barre latérale gauche avec une entrée par catégorie."""
+
+    def __init__(self, page: "ConfigPage", entries: list[tuple[str, str, str]]) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.page = page
+        self.add_css_class("config-sidebar")
+        self.set_size_request(228, -1)
+        self._updating = False
+        self._rows: dict[str, Gtk.ListBoxRow] = {}
+
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        titles.set_margin_top(18)
+        titles.set_margin_bottom(10)
+        titles.set_margin_start(16)
+        titles.set_margin_end(12)
+        titles.append(make_label("Configurer", css=("title-1",)))
+        titles.append(make_label("Apparence du bureau GNOME", css=("dim-label", "caption")))
+        self.append(titles)
+
+        self.listbox = Gtk.ListBox()
+        self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.listbox.add_css_class("config-nav")
+        self.listbox.connect("row-selected", self._on_row_selected)
+        for kind, title, icon_name in entries:
+            row = Gtk.ListBoxRow()
+            row.kind = kind  # type: ignore[attr-defined]
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            box.set_margin_top(9)
+            box.set_margin_bottom(9)
+            box.set_margin_start(12)
+            box.set_margin_end(10)
+            icon = Gtk.Image.new_from_icon_name(icon_name)
+            icon.set_valign(Gtk.Align.CENTER)
+            box.append(icon)
+            box.append(make_label(title, css=("nav-label",)))
+            row.set_child(box)
+            self.listbox.append(row)
+            self._rows[kind] = row
+        self.append(self.listbox)
+
+        refresh_button = make_button("Actualiser", "view-refresh-symbolic", css=("flat",))
+        refresh_button.set_margin_start(10)
+        refresh_button.set_margin_end(10)
+        refresh_button.set_margin_bottom(12)
+        refresh_button.set_halign(Gtk.Align.FILL)
+        refresh_button.connect("clicked", lambda *_: page.refresh())
+        self.append(refresh_button)
+
+    def select_kind(self, kind: str) -> None:
+        row = self._rows.get(kind)
+        if row is None:
+            return
+        self._updating = True
+        try:
+            self.listbox.select_row(row)
+        finally:
+            self._updating = False
+
+    def _on_row_selected(self, _listbox, row: Gtk.ListBoxRow | None) -> None:
+        if self._updating or row is None:
+            return
+        kind = getattr(row, "kind", None)
+        if kind:
+            self.page.show_kind(kind)
+
+
 class ConfigPage(Gtk.Box):
-    """Page de configuration : sélectionner puis appliquer chaque élément à GNOME."""
+    """Page de configuration : barre latérale à gauche, liste et aperçu à droite."""
 
     SECTIONS = (
         ("gtk", "Thème GTK", "Applique le thème GTK 3 et GTK 4 (Libadwaita) aux applications. Choisissez « Adwaita (par défaut) » pour revenir au thème d'origine.", "applications-graphics-symbolic"),
         ("shell", "Thème GNOME Shell", "Barre supérieure et aperçu des activités (extension « User Themes »). Choisissez « Défaut (sans thème Shell) » pour revenir au thème d'origine.", "preferences-desktop-theme-symbolic"),
         ("icons", "Icônes", "Jeu d'icônes du bureau et des applications.", "emblem-system-symbolic"),
         ("cursors", "Curseurs de souris", "Curseur X11 utilisé par GNOME.", "input-mouse-symbolic"),
+        ("wallpapers", "Fond d'écran", "Fond d'écran du bureau et de l'écran de verrouillage.", "image-x-generic-symbolic"),
+        ("extensions", "Extensions GNOME", "Activez ou désactivez les extensions GNOME Shell installées.", "application-x-addon-symbolic"),
     )
 
     def __init__(self, window: Any) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.window = window
         self.paths = window.paths
-        self.sections: dict[str, ChoiceSection] = {}
-        self.wallpaper_section: WallpaperSection | None = None
-        self.extensions_section: ExtensionsSection | None = None
+        self.panes: dict[str, Any] = {}
+        self.choice_panes: dict[str, ChoicePane] = {}
+        self.wallpaper_pane: WallpaperPane | None = None
+        self.extensions_pane: ExtensionsPane | None = None
         self._pending_items: list[FoundItem] = []
         self._pending_selection: tuple[str, Any] | None = None
+        self._current_kind = "gtk"
 
-        scroller = Gtk.ScrolledWindow()
-        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.set_vexpand(True)
-        scroller.set_hexpand(True)
-        clamp = Adw.Clamp()
-        clamp.set_maximum_size(900)
-        clamp.set_margin_top(16)
-        clamp.set_margin_bottom(26)
-        clamp.set_margin_start(14)
-        clamp.set_margin_end(14)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        sidebar_entries = [(kind, title, icon) for kind, title, _hint, icon in self.SECTIONS]
+        self.sidebar = _ConfigSidebar(self, sidebar_entries)
+        self.append(self.sidebar)
 
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        titles.set_hexpand(True)
-        titles.append(make_label("Configurer le bureau", css=("title-2",)))
-        titles.append(
-            make_label(
-                "Sélectionnez chaque élément puis cliquez sur Appliquer. Les thèmes déjà présents dans "
-                "~/.local/share/themes, ~/.local/share/icons, ~/.local/share/backgrounds et "
-                "~/.local/share/gnome-shell/extensions sont détectés automatiquement.",
-                css=("dim-label", "caption"),
-                wrap=True,
-            )
-        )
-        head.append(titles)
-        refresh_button = make_button("Actualiser", "view-refresh-symbolic", css=("pill",))
-        refresh_button.set_valign(Gtk.Align.CENTER)
-        refresh_button.connect("clicked", lambda *_: self.refresh())
-        head.append(refresh_button)
-        box.append(head)
+        self.stack = Gtk.Stack()
+        self.stack.set_hexpand(True)
+        self.stack.set_vexpand(True)
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_transition_duration(120)
 
         for kind, title, hint, icon_name in self.SECTIONS:
-            section = ChoiceSection(self, kind, title, hint, icon_name)
-            self.sections[kind] = section
-            box.append(section)
+            if kind == "wallpapers":
+                pane: Any = WallpaperPane(self)
+                self.wallpaper_pane = pane
+            elif kind == "extensions":
+                pane = ExtensionsPane(self)
+                self.extensions_pane = pane
+            else:
+                pane = ChoicePane(self, kind, title, hint, icon_name)
+                self.choice_panes[kind] = pane
+            self.panes[kind] = pane
+            self.stack.add_named(pane, kind)
 
-        self.wallpaper_section = WallpaperSection(self)
-        box.append(self.wallpaper_section)
-        self.extensions_section = ExtensionsSection(self)
-        box.append(self.extensions_section)
+        self.append(self.stack)
+        self.show_kind("gtk")
 
-        clamp.set_child(box)
-        scroller.set_child(clamp)
-        self.append(scroller)
+    # -- navigation ---------------------------------------------------------
+    def show_kind(self, kind: str) -> None:
+        if kind not in self.panes:
+            return
+        self._current_kind = kind
+        self.stack.set_visible_child_name(kind)
+        self.sidebar.select_kind(kind)
+
+    def current_kind(self) -> str:
+        return self._current_kind
 
     # -- données ------------------------------------------------------------
     def refresh(self) -> None:
@@ -544,20 +701,19 @@ class ConfigPage(Gtk.Box):
 
     def _apply_current(self, current: system_config.CurrentSettings) -> None:
         items = self._pending_items or scan_installed(self.paths, self.window.manifest)
+        defaults = default_items()
         values = {
             "gtk": current.gtk,
             "shell": current.shell,
             "icons": current.icons,
             "cursors": current.cursors,
         }
-        defaults = default_items()
-        for kind, section in self.sections.items():
-            kind_items = defaults.get(kind, []) + [it for it in items if it.kind == kind]
-            section.update(kind_items, values.get(kind, ""))
-        if self.wallpaper_section is not None:
-            self.wallpaper_section.update([it for it in items if it.kind == "wallpapers"], current.wallpaper)
-        if self.extensions_section is not None:
-            self.extensions_section.update([it for it in items if it.kind == "extensions"], current.enabled_extensions)
+        for kind, pane in self.choice_panes.items():
+            pane.set_data(defaults.get(kind, []) + [it for it in items if it.kind == kind], values.get(kind, ""))
+        if self.wallpaper_pane is not None:
+            self.wallpaper_pane.set_data([it for it in items if it.kind == "wallpapers"], current.wallpaper)
+        if self.extensions_pane is not None:
+            self.extensions_pane.set_data([it for it in items if it.kind == "extensions"], current.enabled_extensions)
         if self._pending_selection is not None:
             kind, target = self._pending_selection
             self._pending_selection = None
@@ -565,6 +721,7 @@ class ConfigPage(Gtk.Box):
 
     def request_select(self, kind: str, target: Any) -> None:
         self._pending_selection = (kind, target)
+        self.show_kind(kind)
 
     def _apply_pending_selection(self, kind: str, target: Any) -> None:
         if isinstance(target, FoundItem):
@@ -576,28 +733,30 @@ class ConfigPage(Gtk.Box):
                 value = target.uuid
         else:
             value = str(target)
-        if kind in self.sections:
-            section = self.sections[kind]
-            if section.select_value(value):
+        if kind in self.choice_panes:
+            pane = self.choice_panes[kind]
+            if pane.select_value(value):
                 return
-            for index, item in enumerate(section._items_map):
+            for row in pane._rows:
+                item = row.item  # type: ignore[attr-defined]
                 if str(value).lower() in item.name.lower():
-                    section.select_value(item.name)
+                    pane.select_value(item.name)
                     break
-        elif kind == "wallpapers" and self.wallpaper_section is not None:
-            self.wallpaper_section.select_value(value)
-        elif kind == "extensions" and self.extensions_section is not None:
-            self.extensions_section.select_value(value)
+        elif kind == "wallpapers" and self.wallpaper_pane is not None:
+            self.wallpaper_pane.select_value(value)
+        elif kind == "extensions" and self.extensions_pane is not None:
+            self.extensions_pane.select_value(value)
 
     def _on_current_error(self, _error: Exception) -> None:
         # gsettings indisponible : on affiche quand même la liste des éléments détectés.
         self._apply_current(system_config.CurrentSettings())
 
     def select_value(self, kind: str, value: str) -> bool:
-        if kind in self.sections:
-            return self.sections[kind].select_value(value)
-        if kind == "wallpapers" and self.wallpaper_section is not None:
-            return self.wallpaper_section.select_value(value)
-        if kind == "extensions" and self.extensions_section is not None:
-            return self.extensions_section.select_value(value)
+        self.show_kind(kind)
+        if kind in self.choice_panes:
+            return self.choice_panes[kind].select_value(value)
+        if kind == "wallpapers" and self.wallpaper_pane is not None:
+            return self.wallpaper_pane.select_value(value)
+        if kind == "extensions" and self.extensions_pane is not None:
+            return self.extensions_pane.select_value(value)
         return False

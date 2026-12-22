@@ -75,3 +75,89 @@
 .selected-wallpaper {
   box-shadow: inset 0 0 0 2px @accent_color;
 }
+
+.version-label {
+  font-weight: 700;
+  font-size: 0.82em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background-color: alpha(currentColor, 0.09);
+  color: alpha(currentColor, 0.75);
+}
+
+.update-icon-button.update-available {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+.config-sidebar {
+  background-color: @sidebar_bg_color;
+  border-right: 1px solid alpha(currentColor, 0.09);
+}
+
+.config-nav {
+  background: transparent;
+}
+
+.config-nav row {
+  border-radius: 10px;
+  margin: 1px 8px;
+}
+
+.config-nav row:selected {
+  background-color: alpha(@accent_bg_color, 0.18);
+}
+
+.config-nav row:selected image,
+.config-nav row:selected label {
+  color: @accent_color;
+}
+
+.config-nav .nav-label {
+  font-weight: 600;
+}
+
+.config-pane-icon {
+  opacity: 0.8;
+}
+
+.current-pill {
+  background-color: alpha(@accent_bg_color, 0.14);
+  color: @accent_color;
+  font-weight: 600;
+  font-size: 0.82em;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.config-list-scroll {
+  min-height: 150px;
+}
+
+.item-thumb {
+  border-radius: 8px;
+}
+
+.item-thumb-icon {
+  border-radius: 8px;
+  background-color: alpha(currentColor, 0.07);
+}
+
+.preview-card {
+  background-color: @card_bg_color;
+  border-radius: 14px;
+  padding: 10px;
+  border: 1px solid alpha(currentColor, 0.08);
+}
+
+.preview-card picture {
+  border-radius: 10px;
+}
+
+.badge-current {
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-weight: 600;
+}

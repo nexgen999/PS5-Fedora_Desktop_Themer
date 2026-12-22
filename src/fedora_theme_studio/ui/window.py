@@ -18,7 +18,7 @@ from ..installer import Manifest  # noqa: E402
 from ..terminal import JournalView, TerminalWidget  # noqa: E402
 from .browse import BrowsePage  # noqa: E402
 from .config_page import ConfigPage  # noqa: E402
-from .dialogs import ChangelogWindow, show_about  # noqa: E402
+from .dialogs import build_about_content, build_changelog_content  # noqa: E402
 from .installed import InstalledPage  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
 
@@ -43,8 +43,6 @@ class StudioWindow(Adw.ApplicationWindow):
         self._pending_release: updater.ReleaseInfo | None = None
         self._restart_root: Path | None = None
         self._update_error = ""
-        self._changelog_window: ChangelogWindow | None = None
-        self._about_window: Any = None
         self._auto_check_done = False
 
         self._load_css()
@@ -72,6 +70,18 @@ class StudioWindow(Adw.ApplicationWindow):
         switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
         header.set_title_widget(switcher)
 
+        # Icône de mise à jour + version en haut à droite
+        self.update_icon_button = Gtk.Button.new_from_icon_name("software-update-available-symbolic")
+        self.update_icon_button.set_tooltip_text(f"Rechercher des mises à jour — version {__version__}")
+        self.update_icon_button.add_css_class("flat")
+        self.update_icon_button.add_css_class("update-icon-button")
+        self.update_icon_button.connect("clicked", self._on_update_icon_clicked)
+        header.pack_end(self.update_icon_button)
+        self.version_label = make_label(f"v{__version__}", css=("version-label",))
+        self.version_label.set_valign(Gtk.Align.CENTER)
+        self.version_label.set_tooltip_text(f"{__app_name__} {__version__}")
+        header.pack_end(self.version_label)
+
         # Bandeau de mise à jour
         self.update_bar = self._build_update_bar()
         self.update_revealer = Gtk.Revealer()
@@ -82,11 +92,21 @@ class StudioWindow(Adw.ApplicationWindow):
         self.toast_overlay = Adw.ToastOverlay()
         self.toast_overlay.set_child(self.view_stack)
 
-        toolbar = Adw.ToolbarView()
-        toolbar.add_top_bar(header)
-        toolbar.add_top_bar(self.update_revealer)
-        toolbar.set_content(self.toast_overlay)
-        self.set_content(toolbar)
+        self.main_toolbar = Adw.ToolbarView()
+        self.main_toolbar.add_top_bar(header)
+        self.main_toolbar.add_top_bar(self.update_revealer)
+        self.main_toolbar.set_content(self.toast_overlay)
+
+        # Pile principale : onglets, journal des modifications et à propos dans la même fenêtre
+        self.content_stack = Gtk.Stack()
+        self.content_stack.set_vexpand(True)
+        self.content_stack.set_hexpand(True)
+        self.content_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.content_stack.set_transition_duration(140)
+        self.content_stack.add_named(self.main_toolbar, "main")
+        self.content_stack.add_named(self._build_changelog_page(), "changelog")
+        self.content_stack.add_named(self._build_about_page(), "about")
+        self.set_content(self.content_stack)
 
         self.connect("close-request", self._on_close_request)
 
@@ -131,6 +151,27 @@ class StudioWindow(Adw.ApplicationWindow):
         button.set_tooltip_text("Menu principal")
         button.add_css_class("flat")
         return button
+
+    def _build_subpage(self, title: str, content: Gtk.Widget) -> Adw.ToolbarView:
+        toolbar = Adw.ToolbarView()
+        header = Adw.HeaderBar()
+        back_button = make_button("Retour", "go-previous-symbolic", css=("flat",))
+        back_button.set_tooltip_text("Retour à l'application")
+        back_button.connect("clicked", lambda *_: self.show_main_page())
+        header.pack_start(back_button)
+        header.set_title_widget(Adw.WindowTitle(title=title, subtitle=f"{__app_name__} {__version__}"))
+        toolbar.add_top_bar(header)
+        toolbar.set_content(content)
+        return toolbar
+
+    def _build_changelog_page(self) -> Adw.ToolbarView:
+        return self._build_subpage("Journal des modifications", build_changelog_content())
+
+    def _build_about_page(self) -> Adw.ToolbarView:
+        return self._build_subpage("À propos", build_about_content())
+
+    def show_main_page(self) -> None:
+        self.content_stack.set_visible_child_name("main")
 
     def _build_update_bar(self) -> Gtk.Box:
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -235,11 +276,21 @@ class StudioWindow(Adw.ApplicationWindow):
         self.toast(f"Redémarrage automatique {'activé' if enabled else 'désactivé'}")
 
     def open_changelog(self) -> None:
-        self._changelog_window = ChangelogWindow(self)
-        self._changelog_window.present()
+        self.content_stack.set_visible_child_name("changelog")
 
     def open_about(self) -> None:
-        self._about_window = show_about(self)
+        self.content_stack.set_visible_child_name("about")
+
+    def _on_update_icon_clicked(self, *_args) -> None:
+        if self._updating:
+            return
+        if self._restart_root is not None:
+            self._restart_now(self._restart_root)
+            return
+        if self._pending_release is not None:
+            self.start_update(self._pending_release)
+            return
+        self.check_updates(manual=True)
 
     # -- mises à jour -------------------------------------------------------
     def _auto_check_updates(self) -> bool:
@@ -270,6 +321,8 @@ class StudioWindow(Adw.ApplicationWindow):
     def _on_update_checked(self, info: updater.ReleaseInfo | None, manual: bool) -> None:
         self._checking_update = False
         if info is None:
+            self.update_icon_button.remove_css_class("update-available")
+            self.update_icon_button.set_tooltip_text(f"Aucune mise à jour — version {__version__}")
             if manual:
                 self.toast(f"Vous utilisez la dernière version ({__version__}).")
                 self.journal.append(f"Aucune mise à jour disponible (version {__version__}).")
@@ -290,6 +343,8 @@ class StudioWindow(Adw.ApplicationWindow):
     def _show_update_available(self, info: updater.ReleaseInfo) -> None:
         self._pending_release = info
         self._update_error = ""
+        self.update_icon_button.add_css_class("update-available")
+        self.update_icon_button.set_tooltip_text(f"Mettre à jour vers {info.version}")
         self.update_label.set_text(f"Mise à jour {info.version} disponible")
         self._show_spinner(False)
         self.update_progress.set_visible(False)
@@ -314,6 +369,8 @@ class StudioWindow(Adw.ApplicationWindow):
         self._pending_release = info
         self._restart_root = None
         self._update_error = ""
+        self.update_icon_button.add_css_class("update-available")
+        self.update_icon_button.set_tooltip_text(f"Installation de la mise à jour {info.version}…")
         self.update_label.set_text(f"Installation de la mise à jour {info.version}…")
         self.update_button.set_visible(False)
         self.update_progress.set_fraction(0.0)
@@ -353,6 +410,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self._show_spinner(False)
         self.update_progress.set_fraction(1.0)
         self.update_label.set_text("Mise à jour installée")
+        self.update_icon_button.set_tooltip_text("Mise à jour installée — redémarrage")
         self.journal.append(f"Mise à jour {self._pending_release.version if self._pending_release else ''} installée dans {root}.")
         if self.config.auto_restart:
             self.update_label.set_text("Mise à jour installée — redémarrage…")
@@ -377,6 +435,8 @@ class StudioWindow(Adw.ApplicationWindow):
         self._updating = False
         message = str(error) or "Échec de la mise à jour."
         self._update_error = message
+        self.update_icon_button.remove_css_class("update-available")
+        self.update_icon_button.set_tooltip_text(f"Rechercher des mises à jour — version {__version__}")
         self._show_spinner(False)
         self.update_progress.set_visible(False)
         self.update_label.set_text(f"Échec de la mise à jour : {message}")

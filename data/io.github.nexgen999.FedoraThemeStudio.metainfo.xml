@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.2" date="2026-12-22">
+      <description>
+        <p>Page Configurer avec barre latérale, liste défilante et grand aperçu ; journal des modifications et À propos intégrés à la fenêtre principale avec bouton Retour ; icône de mise à jour et version dans l'en-tête.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-22">
       <description>
         <p>Retour au thème par défaut Adwaita, distinction thèmes GTK / GNOME Shell, installation des thèmes GNOME Shell corrigée, journal des modifications et à propos dans des fenêtres séparées, recherche de mises à jour fiabilisée.</p>

@@ -3,6 +3,16 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.2] - 2026-12-22
+
+### Modifié
+- Page « Configurer » repensée : barre latérale à gauche avec une entrée par catégorie (Thème GTK, Thème GNOME Shell, Icônes, Curseurs de souris, Fond d'écran, Extensions GNOME) ; à droite, la liste défilante des éléments avec vignettes et badge « Actuel », et en dessous un grand aperçu de l'élément sélectionné.
+- Le **journal des modifications** et **À propos** s'affichent maintenant dans la fenêtre principale, avec un bouton **Retour** en haut à gauche.
+- En-tête : ajout d'une icône de mise à jour (clic pour rechercher ou installer une mise à jour ; elle s'illumine quand une mise à jour est disponible) et affichage de la version de l'application (`v0.1.2`).
+
+### Corrigé
+- Le texte du changelog affiche correctement le gras, l'italique et le code au lieu des astérisques.
+
 ## [0.1.1] - 2026-12-22
 
 ### Ajouté
