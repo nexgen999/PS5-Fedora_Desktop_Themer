@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.1" date="2026-12-22">
+      <description>
+        <p>Nouvelle icône par défaut de l'application (arc de cercles multicolores et mot « theme »).</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-22">
       <description>
         <p>Désinstallation propre depuis les Paramètres ou le menu principal, avec conservation des thèmes installés et option pour supprimer les presets et réglages.</p>

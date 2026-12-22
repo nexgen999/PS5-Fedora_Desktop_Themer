@@ -9,7 +9,7 @@
 set -euo pipefail
 
 APP_ID="io.github.nexgen999.FedoraThemeStudio"
-APP_VERSION="0.2.0"
+APP_VERSION="0.2.1"
 REPO="nexgen999/PS5-Fedora_Desktop_Themer"
 PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}"
 BIN_DIR="$HOME/.local/bin"
@@ -37,6 +37,7 @@ if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "$PREFIX/metainfo/$APP_ID.metainfo.xml"
   rm -f "$PREFIX/icons/hicolor/scalable/apps/$APP_ID.svg"
   rm -f "$PREFIX/icons/hicolor/512x512/apps/$APP_ID.png"
+  rm -f "$PREFIX/icons/hicolor/256x256/apps/$APP_ID.png"
   echo "Fedora Theme Studio désinstallé. Vos thèmes restent dans $PREFIX/themes, $PREFIX/icons, etc."
   exit 0
 fi
@@ -146,7 +147,7 @@ mv "$STAGE" "$APP_DIR"
 STAGE=""
 
 mkdir -p "$BIN_DIR" "$PREFIX/applications" "$PREFIX/metainfo" \
-  "$PREFIX/icons/hicolor/scalable/apps" "$PREFIX/icons/hicolor/512x512/apps"
+  "$PREFIX/icons/hicolor/scalable/apps" "$PREFIX/icons/hicolor/256x256/apps"
 
 cat > "$BIN_DIR/fedora-theme-studio" <<EOF
 #!/usr/bin/env bash
@@ -158,7 +159,8 @@ sed -e "s|@BIN@|$BIN_DIR/fedora-theme-studio|g" -e "s|@ICON@|$APP_ID|g" \
   "$APP_DIR/data/$APP_ID.desktop" > "$PREFIX/applications/$APP_ID.desktop"
 cp "$APP_DIR/data/$APP_ID.metainfo.xml" "$PREFIX/metainfo/$APP_ID.metainfo.xml"
 cp "$APP_DIR/data/$APP_ID.svg" "$PREFIX/icons/hicolor/scalable/apps/$APP_ID.svg"
-cp "$APP_DIR/data/$APP_ID.png" "$PREFIX/icons/hicolor/512x512/apps/$APP_ID.png"
+cp "$APP_DIR/data/$APP_ID.png" "$PREFIX/icons/hicolor/256x256/apps/$APP_ID.png"
+rm -f "$PREFIX/icons/hicolor/512x512/apps/$APP_ID.png"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$PREFIX/applications" >/dev/null 2>&1 || true

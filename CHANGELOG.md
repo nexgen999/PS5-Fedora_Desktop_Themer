@@ -3,6 +3,11 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.2.1] - 2026-12-22
+
+### Modifié
+- **Nouvelle icône par défaut** : l'application utilise désormais l'icône « Theme » de icon-icons.com (arc de cercles multicolores et mot « theme ») pour le dépôt, le lanceur et la page À propos. L'icône est installée dans `hicolor/256x256/apps` et `hicolor/scalable/apps`.
+
 ## [0.2.0] - 2026-12-22
 
 ### Ajouté

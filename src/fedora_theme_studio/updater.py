@@ -311,6 +311,7 @@ def uninstall_targets(
         data / "metainfo" / f"{__app_id__}.metainfo.xml",
         data / "icons" / "hicolor" / "scalable" / "apps" / f"{__app_id__}.svg",
         data / "icons" / "hicolor" / "512x512" / "apps" / f"{__app_id__}.png",
+        data / "icons" / "hicolor" / "256x256" / "apps" / f"{__app_id__}.png",
         cache / APP_STATE_DIR_NAME,
     ]
     if remove_config:
