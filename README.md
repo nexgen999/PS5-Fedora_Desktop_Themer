@@ -3,7 +3,6 @@
 <p align="center">
   <img src="data/io.github.nexgen999.FedoraThemeStudio.png" alt="Icône Fedora Theme Studio" width="128" height="128">
 
-  <sub>Icône : « Theme » par TraYse101, [icon-icons.com](https://icon-icons.com/icon/theme/20133).</sub>
 </p>
 
 <p align="center">
