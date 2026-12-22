@@ -24,11 +24,13 @@ class StudioApplication(Adw.Application):
         self._setup_actions()
         self.set_accels_for_action("app.quit", ["<Control>q"])
         self.set_accels_for_action("app.check-updates", ["<Control>u"])
+        self.set_accels_for_action("app.settings", ["<Control>comma"])
         self.set_accels_for_action("app.changelog", ["F1"])
 
     def _setup_actions(self) -> None:
         simple_actions = {
             "check-updates": lambda *_: self._window_call(lambda w: w.check_updates(manual=True)),
+            "settings": lambda *_: self._window_call(lambda w: w.open_settings()),
             "changelog": lambda *_: self._window_call(lambda w: w.open_changelog()),
             "about": lambda *_: self._window_call(lambda w: w.open_about()),
             "quit": lambda *_: self.quit(),

@@ -24,7 +24,7 @@ from fedora_theme_studio.api import (  # noqa: E402
     OcsClient,
     _validate_payload,
 )
-from fedora_theme_studio.config import AppPaths, detect_kind, sanitize_name  # noqa: E402
+from fedora_theme_studio.config import AppConfig, AppPaths, detect_kind, sanitize_name  # noqa: E402
 from fedora_theme_studio.installer import (  # noqa: E402
     InstallError,
     Manifest,
@@ -588,7 +588,12 @@ class SystemConfigTests(unittest.TestCase):
                     "gtk-theme": self.Result(out="'WhiteSur-Dark'\n"),
                     "icon-theme": self.Result(out="'Papirus'\n"),
                     "cursor-theme": self.Result(out="'WhiteSur-cursors'\n"),
-                }[cmd[3]]
+                    "font-name": self.Result(out="'Cantarell 11'\n"),
+                    "document-font-name": self.Result(out="'Cantarell 11'\n"),
+                    "monospace-font-name": self.Result(out="'Source Code Pro 10'\n"),
+                }.get(cmd[3], self.Result(1))
+            if cmd[:3] == ["gsettings", "get", "org.gnome.desktop.wm.preferences"]:
+                return self.Result(out="'Cantarell Bold 11'\n")
             if cmd[:3] == ["gsettings", "get", "org.gnome.shell.extensions.user-theme"]:
                 return self.Result(out="'Flat-Remix'\n")
             if cmd[:3] == ["gsettings", "get", "org.gnome.desktop.background"]:
@@ -605,6 +610,9 @@ class SystemConfigTests(unittest.TestCase):
         self.assertIn("dock@example.com", current.enabled_extensions)
         self.assertIn(system_config.USER_THEME_EXTENSION, current.enabled_extensions)
         self.assertEqual(system_config.preview_uri("file:///home/ps5/beach.jpg"), "/home/ps5/beach.jpg")
+        self.assertEqual(current.fonts["interface"], "Cantarell 11")
+        self.assertEqual(current.fonts["monospace"], "Source Code Pro 10")
+        self.assertEqual(current.fonts["titlebar"], "Cantarell Bold 11")
 
     def test_apply_commands(self) -> None:
         from fedora_theme_studio import system_config
@@ -675,6 +683,32 @@ class SystemConfigTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn("User Themes", result.message)
 
+    def test_fonts_commands(self) -> None:
+        from fedora_theme_studio import system_config
+
+        self.assertEqual(
+            system_config.font_command("interface", "Ubuntu 12"),
+            ["gsettings", "set", "org.gnome.desktop.interface", "font-name", "'Ubuntu 12'"],
+        )
+        self.assertEqual(
+            system_config.reset_font_command("monospace"),
+            ["gsettings", "reset", "org.gnome.desktop.interface", "monospace-font-name"],
+        )
+        runner, calls = self._runner()
+        result = system_config.apply_fonts(
+            {"interface": "Ubuntu 12", "document": "Ubuntu 11", "monospace": "Fira Code 10", "titlebar": "Ubuntu Bold 12"},
+            runner,
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(calls[0][-2:], ["font-name", "'Ubuntu 12'"])
+        self.assertEqual(calls[3][:3], ["gsettings", "set", "org.gnome.desktop.wm.preferences"])
+        calls.clear()
+        self.assertTrue(system_config.apply_font("inconnu", "X 10", runner).ok is False)
+        self.assertTrue(system_config.reset_fonts(runner).ok)
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(all(c[:2] == ["gsettings", "reset"] for c in calls))
+
     def test_apply_setting_dispatch(self) -> None:
         from fedora_theme_studio import system_config
 
@@ -694,6 +728,27 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(sanitize_name("../evil/name"), "_evil_name")
         self.assertEqual(sanitize_name("   ", "x"), "x")
         self.assertEqual(sanitize_name("WhiteSur"), "WhiteSur")
+
+    def test_app_config_new_options(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            paths = AppPaths(data_dir=base / "share", config_dir=base / "config", cache_dir=base / "cache")
+            config = AppConfig()
+            self.assertEqual(config.detail_view, "page")
+            self.assertEqual(config.decoration_layout(), ":minimize,maximize,close")
+            config.detail_view = "popup"
+            config.titlebar_minimize = False
+            config.titlebar_maximize = True
+            config.titlebar_buttons_left = True
+            config.save(paths)
+            self.assertEqual(config.decoration_layout(), "maximize,close:")
+            loaded = AppConfig.load(paths)
+            self.assertEqual(loaded.detail_view, "popup")
+            self.assertFalse(loaded.titlebar_minimize)
+            self.assertTrue(loaded.titlebar_buttons_left)
+            self.assertEqual(loaded.decoration_layout(), "maximize,close:")
+            paths.config_file.write_text('{"detail_view": "invalide"}', encoding="utf-8")
+            self.assertEqual(AppConfig.load(paths).detail_view, "page")
 
     def test_changelog_readable(self) -> None:
         self.assertIn(__version__, updater.read_changelog())

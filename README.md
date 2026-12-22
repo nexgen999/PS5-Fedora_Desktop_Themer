@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Version 0.1.2</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
+  <strong>Version 0.1.3</strong> — Application GTK 4 / Libadwaita pour <strong>Fedora 45 sous GNOME</strong>
 </p>
 
 Application de bureau qui télécharge et installe depuis [gnome-look.org](https://www.gnome-look.org)
@@ -40,7 +40,7 @@ Le script :
 1. vérifie les composants Fedora nécessaires et **les installe automatiquement** avec
    `sudo dnf install -y python3-gobject gtk4 libadwaita vte291-gtk4` (mot de passe demandé via
    `pkexec` en session graphique, sinon `sudo`) ;
-2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.2.zip`,
+2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.1.3.zip`,
    code + données, sans documentation ni dépôt complet), ou clone le dépôt en dernier recours ;
 3. installe l'application dans `~/.local/share/fedora-theme-studio/app`, le lanceur
    `~/.local/bin/fedora-theme-studio`, l'entrée de menu, l'icône d'éditeur de thème et le fichier appstream.
@@ -86,7 +86,8 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
 - **Terminal intégré** : VTE (shell de l'utilisateur) + journal des opérations de l'application.
 - **Mises à jour automatiques** : l'application interroge GitHub Releases au démarrage, télécharge
   uniquement l'archive minimale de l'application, remplace sa copie installée puis redémarre.
-- **Journal des modifications et À propos** : consultables dans des fenêtres séparées depuis le menu.
+- **Journal des modifications et À propos** : consultables dans la fenêtre principale avec un bouton Retour, depuis le menu.
+- **Paramètres de l'application** (menu ☰ → Paramètres, ou Configurer → Paramètres) : fiches en pleine page ou en popup, affichage des boutons Réduire / Maximiser et position gauche ou droite des boutons de la barre de titre, choix des polices d'écriture GNOME (interface, documents, chasse fixe, barres de titre) et de leur taille.
 - **Icône d'éditeur de thème** : palette de couleurs, pinceau et fenêtre GNOME.
 
 ## Dossiers d'installation
@@ -141,8 +142,7 @@ Les utilisateurs reçoivent alors la mise à jour automatiquement.
 ## Utilisation
 
 - **Parcourir** : choisissez une catégorie, filtrez avec la recherche, triez, puis cliquez sur une carte.
-- **Fiche d'un élément** : aperçus, description, métadonnées, bouton **Installer** avec barre de
-  progression, puis **Désinstaller**.
+- **Fiche d'un élément** : s'ouvre en pleine page dans la fenêtre (bouton Retour) ou en popup selon les paramètres ; aperçus, description, métadonnées, bouton **Installer** avec barre de progression, puis **Désinstaller**.
 - **Installés** : liste des éléments installés par l'application et des éléments détectés sur le système, avec bouton « Configurer » et bouton de suppression.
 - **Configurer** : sélectionnez un thème dans chaque liste puis « Appliquer » (`gsettings`) ; choisissez un fond d'écran par vignette ; activez/désactivez les extensions (`gnome-extensions`).
 - **Terminal** : shell intégré et journal des opérations (téléchargements, installations, applications de réglages, erreurs, mises à jour).

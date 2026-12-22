@@ -1,4 +1,4 @@
-# Guide d'utilisation — Fedora Theme Studio 0.1.2
+# Guide d'utilisation — Fedora Theme Studio 0.1.3
 
 Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
 
@@ -87,6 +87,19 @@ La page **Configurer** permet de choisir et d'appliquer directement à GNOME :
 
 Le réglage actuel de GNOME est affiché en haut de chaque section (« Actuel : … »). Le bouton **Actualiser**
 relit les dossiers et les réglages.
+
+### Paramètres de l'application
+
+L'entrée **Paramètres** de la barre latérale (ou menu ☰ → Paramètres, raccourci `Ctrl+,`) propose :
+
+- **Affichage des fiches** : « Dans la fenêtre » (pleine page avec bouton Retour) ou « Popup » ;
+- **Barre de titre** : afficher/masquer les boutons Réduire et Maximiser, placer les boutons à gauche ou à droite ;
+- **Polices d'écriture** : famille et taille pour la police de l'interface, des documents, à chasse fixe (terminal)
+  et des barres de titre. « Appliquer les polices » enregistre les quatre polices avec `gsettings` ;
+  « Polices par défaut » remet les polices GNOME d'origine.
+
+La fiche détaillée d'un élément (page « Parcourir ») s'ouvre en pleine page dans la fenêtre avec un bouton **Retour**,
+ou en popup si vous avez choisi ce mode.
 
 ## 6. Terminal intégré
 

@@ -18,7 +18,7 @@ from ..installer import Manifest  # noqa: E402
 from ..terminal import JournalView, TerminalWidget  # noqa: E402
 from .browse import BrowsePage  # noqa: E402
 from .config_page import ConfigPage  # noqa: E402
-from .dialogs import build_about_content, build_changelog_content  # noqa: E402
+from .dialogs import ItemDialog, ItemView, build_about_content, build_changelog_content  # noqa: E402
 from .installed import InstalledPage  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
 
@@ -46,6 +46,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self._auto_check_done = False
 
         self._load_css()
+        self.apply_decoration_layout()
 
         # Pages
         self.browse_page = BrowsePage(self)
@@ -106,6 +107,10 @@ class StudioWindow(Adw.ApplicationWindow):
         self.content_stack.add_named(self.main_toolbar, "main")
         self.content_stack.add_named(self._build_changelog_page(), "changelog")
         self.content_stack.add_named(self._build_about_page(), "about")
+        self.item_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.item_container.set_vexpand(True)
+        self.item_container.set_hexpand(True)
+        self.content_stack.add_named(self.item_container, "item")
         self.set_content(self.content_stack)
 
         self.connect("close-request", self._on_close_request)
@@ -141,6 +146,7 @@ class StudioWindow(Adw.ApplicationWindow):
         section1.append("Redémarrer automatiquement", "app.auto-restart")
         menu.append_section(None, section1)
         section2 = Gio.Menu()
+        section2.append("Paramètres", "app.settings")
         section2.append("Journal des modifications", "app.changelog")
         section2.append("À propos", "app.about")
         section2.append("Quitter", "app.quit")
@@ -259,9 +265,44 @@ class StudioWindow(Adw.ApplicationWindow):
 
     def open_config_for(self, kind: str, target: Any) -> None:
         """Ouvre la page Configurer et sélectionne l'élément demandé (FoundItem, nom ou chemin)."""
+        self.show_main_page()
         self.config_page.refresh()
         self.config_page.request_select(kind, target)
         self.view_stack.set_visible_child_name("config")
+
+    # -- fiche détaillée (pleine page ou popup) -----------------------------
+    def open_item_detail(self, item: dict[str, Any], kind: str) -> None:
+        """Ouvre la fiche d'un élément selon le mode choisi dans les paramètres."""
+        if self.config.detail_view == "popup":
+            dialog = ItemDialog(self, item, kind)
+            dialog.present(self)
+            return
+        self._clear_item_page()
+        view = ItemView(self, item, kind, on_back=self.show_main_page)
+        self.item_container.append(view)
+        self.content_stack.set_visible_child_name("item")
+
+    def _clear_item_page(self) -> None:
+        while True:
+            child = self.item_container.get_first_child()
+            if child is None:
+                break
+            self.item_container.remove(child)
+
+    # -- apparence de l'application ----------------------------------------
+    def apply_decoration_layout(self) -> None:
+        """Applique les boutons de la barre de titre choisis dans les paramètres."""
+        settings = Gtk.Settings.get_default()
+        if settings is None:
+            return
+        try:
+            settings.set_property("gtk-decoration-layout", self.config.decoration_layout())
+        except (TypeError, GLib.Error):
+            pass
+
+    def save_config(self) -> None:
+        self.config.save(self.paths)
+        self.apply_decoration_layout()
 
     def set_auto_update(self, enabled: bool) -> None:
         self.config.auto_update = enabled
@@ -274,6 +315,11 @@ class StudioWindow(Adw.ApplicationWindow):
         self.config.save(self.paths)
         self.journal.append(f"Redémarrage automatique : {'activé' if enabled else 'désactivé'}.")
         self.toast(f"Redémarrage automatique {'activé' if enabled else 'désactivé'}")
+
+    def open_settings(self) -> None:
+        self.show_main_page()
+        self.view_stack.set_visible_child_name("config")
+        self.config_page.show_kind("settings")
 
     def open_changelog(self) -> None:
         self.content_stack.set_visible_child_name("changelog")

@@ -9,7 +9,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
 
 from .. import system_config  # noqa: E402
 from ..config import KIND_ICONS  # noqa: E402
@@ -563,6 +563,268 @@ class ExtensionsPane(_BasePane):
         self.page.window.toast(message)
 
 
+
+
+class SettingsPane(Gtk.Box):
+    """Paramètres de l'application : mode des fiches, boutons de la barre de titre, polices GNOME."""
+
+    FONT_LABELS = (
+        ("interface", "Police de l'interface"),
+        ("document", "Police des documents"),
+        ("monospace", "Police à chasse fixe (terminal)"),
+        ("titlebar", "Police des barres de titre"),
+    )
+
+    def __init__(self, page: "ConfigPage") -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.page = page
+        self._updating = False
+        self._font_buttons: dict[str, Gtk.Button] = {}
+        self._font_rows: dict[str, Adw.ActionRow] = {}
+        self._font_values: dict[str, str] = {}
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        content.set_margin_top(18)
+        content.set_margin_bottom(22)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+
+        # Titre
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        icon = Gtk.Image.new_from_icon_name("preferences-other-symbolic")
+        icon.set_pixel_size(24)
+        icon.set_valign(Gtk.Align.CENTER)
+        icon.add_css_class("config-pane-icon")
+        head.append(icon)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        titles.set_hexpand(True)
+        titles.append(make_label("Paramètres de l'application", css=("title-2",)))
+        titles.append(
+            make_label(
+                "Choisissez comment ouvrir les fiches, les boutons de la barre de titre et les polices d'écriture de GNOME.",
+                css=("dim-label", "caption"),
+                wrap=True,
+            )
+        )
+        head.append(titles)
+        content.append(head)
+
+        # 1. Affichage des fiches
+        content.append(make_label("Affichage des fiches", css=("heading",)))
+        display_list = Gtk.ListBox()
+        display_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        display_list.add_css_class("boxed-list")
+        self.view_row = Adw.ComboRow()
+        self.view_row.set_title("Ouvrir les fiches d'éléments en")
+        self.view_row.set_subtitle("Plein écran dans la fenêtre (avec bouton Retour) ou popup")
+        self.view_row.set_model(Gtk.StringList.new(["Dans la fenêtre", "Popup"]))
+        self.view_row.connect("notify::selected", self._on_view_mode_changed)
+        display_list.append(self.view_row)
+        content.append(display_list)
+
+        # 2. Barre de titre
+        content.append(make_label("Barre de titre", css=("heading",)))
+        titlebar_list = Gtk.ListBox()
+        titlebar_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        titlebar_list.add_css_class("boxed-list")
+        self.minimize_row = Adw.SwitchRow()
+        self.minimize_row.set_title("Afficher le bouton Réduire")
+        self.minimize_row.connect("notify::active", self._on_titlebar_changed)
+        titlebar_list.append(self.minimize_row)
+        self.maximize_row = Adw.SwitchRow()
+        self.maximize_row.set_title("Afficher le bouton Maximiser")
+        self.maximize_row.connect("notify::active", self._on_titlebar_changed)
+        titlebar_list.append(self.maximize_row)
+        self.left_row = Adw.SwitchRow()
+        self.left_row.set_title("Placer les boutons à gauche")
+        self.left_row.set_subtitle("Désactivé : les boutons sont à droite")
+        self.left_row.connect("notify::active", self._on_titlebar_changed)
+        titlebar_list.append(self.left_row)
+        content.append(titlebar_list)
+        self._sync_app_rows()
+
+        # 3. Polices d'écriture
+        content.append(make_label("Polices d'écriture", css=("heading",)))
+        content.append(
+            make_label(
+                "Famille et taille appliquées à GNOME avec gsettings. « Appliquer les polices » enregistre les quatre polices.",
+                css=("dim-label", "caption"),
+                wrap=True,
+            )
+        )
+        fonts_list = Gtk.ListBox()
+        fonts_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        fonts_list.add_css_class("boxed-list")
+        for kind, label in self.FONT_LABELS:
+            row = Adw.ActionRow()
+            row.set_title(label)
+            row.set_title_lines(1)
+            button = make_button("Choisir…", "font-x-generic-symbolic", css=("flat",))
+            button.set_valign(Gtk.Align.CENTER)
+            button.set_tooltip_text(f"Choisir la police et la taille : {label}")
+            button.connect("clicked", lambda _b, k=kind: self._choose_font(k))
+            row.add_suffix(button)
+            row.set_activatable_widget(button)
+            fonts_list.append(row)
+            self._font_buttons[kind] = button
+            self._font_rows[kind] = row
+            self._font_values[kind] = ""
+        content.append(fonts_list)
+
+        fonts_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.fonts_apply_button = make_button("Appliquer les polices", "emblem-ok-symbolic", css=("suggested-action", "pill"))
+        self.fonts_apply_button.connect("clicked", self._on_fonts_apply)
+        fonts_actions.append(self.fonts_apply_button)
+        self.fonts_reset_button = make_button("Polices par défaut", "view-refresh-symbolic", css=("pill",))
+        self.fonts_reset_button.connect("clicked", self._on_fonts_reset)
+        fonts_actions.append(self.fonts_reset_button)
+        self.fonts_status = make_label("", css=("dim-label", "caption"), ellipsize="end")
+        self.fonts_status.set_hexpand(True)
+        self.fonts_status.set_valign(Gtk.Align.CENTER)
+        fonts_actions.append(self.fonts_status)
+        content.append(fonts_actions)
+
+        scroller.set_child(content)
+        self.append(scroller)
+        self.set_data({})
+
+    # -- application rows ---------------------------------------------------
+    def _sync_app_rows(self) -> None:
+        config = self.page.window.config
+        self._updating = True
+        try:
+            self.view_row.set_selected(1 if config.detail_view == "popup" else 0)
+            self.minimize_row.set_active(bool(config.titlebar_minimize))
+            self.maximize_row.set_active(bool(config.titlebar_maximize))
+            self.left_row.set_active(bool(config.titlebar_buttons_left))
+        finally:
+            self._updating = False
+
+    def _on_view_mode_changed(self, row, _pspec) -> None:
+        if self._updating:
+            return
+        config = self.page.window.config
+        config.detail_view = "popup" if row.get_selected() == 1 else "page"
+        self.page.window.save_config()
+        label = "popup" if config.detail_view == "popup" else "plein écran dans la fenêtre"
+        self.page.window.toast(f"Fiches ouvertes en {label}")
+        self.page.window.journal.append(f"Affichage des fiches : {label}.")
+
+    def _on_titlebar_changed(self, *_args) -> None:
+        if self._updating:
+            return
+        config = self.page.window.config
+        config.titlebar_minimize = bool(self.minimize_row.get_active())
+        config.titlebar_maximize = bool(self.maximize_row.get_active())
+        config.titlebar_buttons_left = bool(self.left_row.get_active())
+        self.page.window.save_config()
+        side = "gauche" if config.titlebar_buttons_left else "droite"
+        self.page.window.journal.append(
+            f"Barre de titre : réduire={'oui' if config.titlebar_minimize else 'non'}, "
+            f"maximiser={'oui' if config.titlebar_maximize else 'non'}, boutons à {side}."
+        )
+
+    # -- polices ------------------------------------------------------------
+    def _set_font_value(self, kind: str, value: str) -> None:
+        self._font_values[kind] = value
+        button = self._font_buttons.get(kind)
+        if button is not None:
+            set_button_label(button, value or "Choisir…")
+            button.set_tooltip_text(f"{value} — cliquer pour modifier")
+        row = self._font_rows.get(kind)
+        if row is not None:
+            row.set_subtitle(value or "Police non définie")
+
+    def set_data(self, fonts: dict[str, str]) -> None:
+        if not fonts:
+            return
+        for kind, _label in self.FONT_LABELS:
+            value = str(fonts.get(kind) or "")
+            if value:
+                self._set_font_value(kind, value)
+
+    def _choose_font(self, kind: str) -> None:
+        """Ouvre le sélecteur de police GTK (famille + taille)."""
+        current = self._font_values.get(kind) or "Cantarell 11"
+        try:
+            desc = Pango.FontDescription.from_string(current)
+        except (TypeError, GLib.Error):
+            desc = Pango.FontDescription.from_string("Cantarell 11")
+        dialog = Gtk.FontDialog()
+        root = self.get_root()
+
+        def on_chosen(source, result, _data=None) -> None:
+            try:
+                chosen = source.choose_font_finish(result)
+            except GLib.Error:
+                return
+            if chosen is None:
+                return
+            text = " ".join(chosen.to_string().split())
+            if text:
+                self._set_font_value(kind, text)
+
+        dialog.choose_font(root, desc, None, on_chosen, None)
+
+    def _on_fonts_apply(self, *_args) -> None:
+        fonts: dict[str, str] = {kind: value for kind, value in self._font_values.items() if value}
+        if not fonts:
+            self.fonts_status.set_text("Choisissez au moins une police.")
+            return
+        self.fonts_apply_button.set_sensitive(False)
+        self.fonts_status.set_text("")
+        self.page.window.journal.append("Application des polices d'écriture…")
+
+        def work():
+            return system_config.apply_fonts(fonts)
+
+        def done(result: system_config.CommandResult) -> None:
+            self.fonts_apply_button.set_sensitive(True)
+            if result.ok:
+                self.fonts_status.set_text(result.message)
+                self.page.window.toast(result.message or "Polices appliquées")
+                self.page.window.journal.append(result.message or "Polices appliquées.")
+                self.page.refresh_current()
+            else:
+                self._on_fonts_error(Exception(result.message or "Échec de l'application des polices."))
+
+        run_async(work, done, self._on_fonts_error)
+
+    def _on_fonts_reset(self, *_args) -> None:
+        self.fonts_reset_button.set_sensitive(False)
+        self.fonts_apply_button.set_sensitive(False)
+        self.fonts_status.set_text("")
+        self.page.window.journal.append("Restauration des polices GNOME par défaut…")
+
+        def work():
+            return system_config.reset_fonts()
+
+        def done(result: system_config.CommandResult) -> None:
+            self.fonts_reset_button.set_sensitive(True)
+            self.fonts_apply_button.set_sensitive(True)
+            self.fonts_status.set_text(result.message)
+            self.page.window.toast(result.message or "Polices réinitialisées")
+            self.page.window.journal.append(result.message or "Polices réinitialisées.")
+            self.page.refresh_current()
+
+        def error(exc: Exception) -> None:
+            self._on_fonts_error(exc)
+
+        run_async(work, done, error)
+
+    def _on_fonts_error(self, error: Exception) -> None:
+        self.fonts_reset_button.set_sensitive(True)
+        self.fonts_apply_button.set_sensitive(True)
+        message = str(error) or "Échec de l'application des polices."
+        self.fonts_status.set_text(message)
+        self.page.window.journal.append(f"ERREUR : {message}")
+        self.page.window.toast(message)
+
+
 class _ConfigSidebar(Gtk.Box):
     """Barre latérale gauche avec une entrée par catégorie."""
 
@@ -640,6 +902,7 @@ class ConfigPage(Gtk.Box):
         ("cursors", "Curseurs de souris", "Curseur X11 utilisé par GNOME.", "input-mouse-symbolic"),
         ("wallpapers", "Fond d'écran", "Fond d'écran du bureau et de l'écran de verrouillage.", "image-x-generic-symbolic"),
         ("extensions", "Extensions GNOME", "Activez ou désactivez les extensions GNOME Shell installées.", "application-x-addon-symbolic"),
+        ("settings", "Paramètres", "Fiches en pleine page ou popup, boutons de la barre de titre et polices d'écriture GNOME.", "preferences-other-symbolic"),
     )
 
     def __init__(self, window: Any) -> None:
@@ -650,6 +913,7 @@ class ConfigPage(Gtk.Box):
         self.choice_panes: dict[str, ChoicePane] = {}
         self.wallpaper_pane: WallpaperPane | None = None
         self.extensions_pane: ExtensionsPane | None = None
+        self.settings_pane: SettingsPane | None = None
         self._pending_items: list[FoundItem] = []
         self._pending_selection: tuple[str, Any] | None = None
         self._current_kind = "gtk"
@@ -671,6 +935,9 @@ class ConfigPage(Gtk.Box):
             elif kind == "extensions":
                 pane = ExtensionsPane(self)
                 self.extensions_pane = pane
+            elif kind == "settings":
+                pane = SettingsPane(self)
+                self.settings_pane = pane
             else:
                 pane = ChoicePane(self, kind, title, hint, icon_name)
                 self.choice_panes[kind] = pane
@@ -714,6 +981,8 @@ class ConfigPage(Gtk.Box):
             self.wallpaper_pane.set_data([it for it in items if it.kind == "wallpapers"], current.wallpaper)
         if self.extensions_pane is not None:
             self.extensions_pane.set_data([it for it in items if it.kind == "extensions"], current.enabled_extensions)
+        if self.settings_pane is not None:
+            self.settings_pane.set_data(current.fonts)
         if self._pending_selection is not None:
             kind, target = self._pending_selection
             self._pending_selection = None

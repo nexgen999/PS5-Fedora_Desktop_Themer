@@ -12,7 +12,6 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from ..api import format_downloads, item_id, item_previews, item_summary  # noqa: E402
 from ..config import CATEGORIES, KIND_LABELS, PAGE_SIZE, SORTS, detect_kind  # noqa: E402
-from .dialogs import ItemDialog  # noqa: E402
 from .widgets import RemotePicture, make_button, make_label, run_async  # noqa: E402
 
 
@@ -310,8 +309,7 @@ class BrowsePage(Gtk.Box):
 
     # -- actions ------------------------------------------------------------
     def open_item(self, item: dict[str, Any], kind: str) -> None:
-        dialog = ItemDialog(self.window, item, kind)
-        dialog.present(self.get_root())
+        self.window.open_item_detail(item, kind)
 
     def update_installed_state(self) -> None:
         for card in self._cards:

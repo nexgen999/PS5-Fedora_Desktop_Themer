@@ -180,10 +180,19 @@ def build_about_content() -> Gtk.Widget:
     return scroller
 
 
-class ItemDialog(Adw.Dialog):
-    """Fiche détaillée avec aperçu visuel, installation et barre de progression."""
+class ItemView(Adw.Bin):
+    """Fiche détaillée avec aperçu visuel, installation et barre de progression.
 
-    def __init__(self, window: Any, item: dict[str, Any], kind: str) -> None:
+    S'affiche dans la fenêtre principale (avec bouton Retour) ou dans un Adw.Dialog.
+    """
+
+    def __init__(
+        self,
+        window: Any,
+        item: dict[str, Any],
+        kind: str,
+        on_back: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__()
         self.window = window
         self.item = dict(item)
@@ -197,16 +206,18 @@ class ItemDialog(Adw.Dialog):
 
         name = str(item.get("name") or "Sans nom")
         cid = item.get("id")
-        self.set_title(name)
-        self.set_content_width(780)
-        self.set_content_height(720)
-        self.connect("closed", self._on_closed)
 
         toolbar = Adw.ToolbarView()
         header = Adw.HeaderBar()
-        header.set_title_widget(
-            Adw.WindowTitle(title=name, subtitle=f"{KIND_LABELS.get(kind, 'Élément')} · {item.get('typename') or ''}".strip(" ·"))
+        if on_back is not None:
+            back_button = make_button("Retour", "go-previous-symbolic", css=("flat",))
+            back_button.set_tooltip_text("Retour à la liste")
+            back_button.connect("clicked", lambda *_: on_back())
+            header.pack_start(back_button)
+        self.title_widget = Adw.WindowTitle(
+            title=name, subtitle=f"{KIND_LABELS.get(kind, 'Élément')} · {item.get('typename') or ''}".strip(" ·")
         )
+        header.set_title_widget(self.title_widget)
         toolbar.add_top_bar(header)
 
         scroller = Gtk.ScrolledWindow()
@@ -339,10 +350,6 @@ class ItemDialog(Adw.Dialog):
             target = str(self.item.get("name") or "")
         self.window.open_config_for(self.kind, target)
 
-    def _on_closed(self, *_args) -> None:
-        self._alive = False
-        self._closed = True
-
     def _on_full_loaded(self, full: dict[str, Any]) -> None:
         if not isinstance(full, dict):
             return
@@ -351,7 +358,7 @@ class ItemDialog(Adw.Dialog):
         self.desc_label.set_text(html_to_text(str(full.get("description") or "")))
         self.meta_label.set_text(self._meta_text(self.item))
         if full.get("name"):
-            self.set_title(str(full["name"]))
+            self.title_widget.set_title(str(full["name"]))
         # Complète l'aperçu si la liste n'avait pas d'image
         if not item_previews(self.item) and hasattr(self, "gallery"):
             pass
@@ -479,5 +486,17 @@ class ItemDialog(Adw.Dialog):
         self._busy = False
         self._refresh_state()
         self._show_error(str(error) or "Erreur inconnue pendant la désinstallation.")
+
+
+class ItemDialog(Adw.Dialog):
+    """Version popup de la fiche détaillée (option « popup » dans les paramètres)."""
+
+    def __init__(self, window: Any, item: dict[str, Any], kind: str) -> None:
+        super().__init__()
+        self.set_title(str(item.get("name") or "Sans nom"))
+        self.set_content_width(780)
+        self.set_content_height(720)
+        self.view = ItemView(window, item, kind)
+        self.set_child(self.view)
 
 

@@ -214,6 +214,10 @@ class AppPaths:
 class AppConfig:
     auto_update: bool = True
     auto_restart: bool = True
+    detail_view: str = "page"  # "page" (pleine page dans la fenêtre) ou "popup"
+    titlebar_minimize: bool = True
+    titlebar_maximize: bool = True
+    titlebar_buttons_left: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -222,15 +226,40 @@ class AppConfig:
             raw = json.loads(paths.config_file.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return cls()
+        detail_view = str(raw.get("detail_view") or "page")
+        if detail_view not in {"page", "popup"}:
+            detail_view = "page"
         return cls(
             auto_update=bool(raw.get("auto_update", True)),
             auto_restart=bool(raw.get("auto_restart", True)),
+            detail_view=detail_view,
+            titlebar_minimize=bool(raw.get("titlebar_minimize", True)),
+            titlebar_maximize=bool(raw.get("titlebar_maximize", True)),
+            titlebar_buttons_left=bool(raw.get("titlebar_buttons_left", False)),
         )
 
     def save(self, paths: AppPaths) -> None:
         paths.config_dir.mkdir(parents=True, exist_ok=True)
-        data = {"auto_update": self.auto_update, "auto_restart": self.auto_restart}
+        data = {
+            "auto_update": self.auto_update,
+            "auto_restart": self.auto_restart,
+            "detail_view": self.detail_view,
+            "titlebar_minimize": self.titlebar_minimize,
+            "titlebar_maximize": self.titlebar_maximize,
+            "titlebar_buttons_left": self.titlebar_buttons_left,
+        }
         paths.config_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def decoration_layout(self) -> str:
+        """Chaîne gtk-decoration-layout selon les boutons visibles et leur position."""
+        buttons = []
+        if self.titlebar_minimize:
+            buttons.append("minimize")
+        if self.titlebar_maximize:
+            buttons.append("maximize")
+        buttons.append("close")
+        chain = ",".join(buttons)
+        return f"{chain}:" if self.titlebar_buttons_left else f":{chain}"
 
 
 def app_icon_name() -> str:

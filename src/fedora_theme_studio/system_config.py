@@ -16,6 +16,16 @@ SCHEMA_INTERFACE = "org.gnome.desktop.interface"
 SCHEMA_BACKGROUND = "org.gnome.desktop.background"
 SCHEMA_SCREENSAVER = "org.gnome.desktop.screensaver"
 SCHEMA_USER_THEME = "org.gnome.shell.extensions.user-theme"
+SCHEMA_WM = "org.gnome.desktop.wm.preferences"
+
+# Clés de polices GNOME : (schéma, clé, libellé, valeur par défaut)
+FONT_KEYS: tuple[tuple[str, str, str, str], ...] = (
+    ("interface", SCHEMA_INTERFACE, "font-name", "Police de l'interface", "Cantarell 11"),
+    ("document", SCHEMA_INTERFACE, "document-font-name", "Police des documents", "Cantarell 11"),
+    ("monospace", SCHEMA_INTERFACE, "monospace-font-name", "Police à chasse fixe", "Source Code Pro 10"),
+    ("titlebar", SCHEMA_WM, "titlebar-font", "Police des barres de titre", "Cantarell Bold 11"),
+)
+FONT_BY_KEY = {key: (schema, gkey, label, default) for key, schema, gkey, label, default in FONT_KEYS}
 
 
 @dataclass
@@ -31,6 +41,7 @@ class CurrentSettings:
     icons: str = ""
     cursors: str = ""
     wallpaper: str = ""
+    fonts: dict[str, str] = field(default_factory=dict)
     enabled_extensions: set[str] = field(default_factory=set)
 
 
@@ -132,6 +143,10 @@ def read_current(runner: Runner = _default_runner) -> CurrentSettings:
         current.enabled_extensions = {
             part.strip().strip("'\"") for part in raw.strip("[]").split(",") if part.strip()
         }
+    current.fonts = {
+        key: _gsettings_get(schema, gkey, runner) or default
+        for key, schema, gkey, _label, default in FONT_KEYS
+    }
     # Le thème Shell n'est actif que si l'extension User Themes est activée.
     if USER_THEME_EXTENSION in current.enabled_extensions:
         current.shell = _gsettings_get(SCHEMA_USER_THEME, "name", runner)
@@ -216,6 +231,52 @@ def apply_setting(kind: str, value: str, runner: Runner = _default_runner) -> Co
     if kind == "wallpapers":
         return apply_wallpaper(value, runner)
     return CommandResult(False, f"Type inconnu : {kind}")
+
+
+def font_command(kind: str, font: str) -> list[str]:
+    schema, gkey, _label, _default = FONT_BY_KEY[kind]
+    return ["gsettings", "set", schema, gkey, variant_string(font)]
+
+
+def reset_font_command(kind: str) -> list[str]:
+    schema, gkey, _label, _default = FONT_BY_KEY[kind]
+    return ["gsettings", "reset", schema, gkey]
+
+
+def apply_font(kind: str, font: str, runner: Runner = _default_runner) -> CommandResult:
+    info = FONT_BY_KEY.get(kind)
+    if info is None:
+        return CommandResult(False, f"Police inconnue : {kind}")
+    schema, gkey, label, _default = info
+    clean = " ".join(str(font or "").split())
+    if not clean:
+        return CommandResult(False, "Police vide.")
+    result = _gsettings_set(schema, gkey, clean, runner)
+    if not result.ok:
+        return result
+    return CommandResult(True, f"{label} « {clean} » appliquée.")
+
+
+def apply_fonts(fonts: dict[str, str], runner: Runner = _default_runner) -> CommandResult:
+    """Applique plusieurs polices (clé → « Famille Taille »)."""
+    messages: list[str] = []
+    for kind, font in fonts.items():
+        if not font:
+            continue
+        result = apply_font(kind, font, runner)
+        if not result.ok:
+            return result
+        messages.append(result.message)
+    if not messages:
+        return CommandResult(False, "Aucune police à appliquer.")
+    return CommandResult(True, f"{len(messages)} police(s) appliquée(s).")
+
+
+def reset_fonts(runner: Runner = _default_runner) -> CommandResult:
+    """Remet toutes les polices GNOME par défaut."""
+    for kind, _schema, _gkey, _label, _default in FONT_KEYS:
+        _run(reset_font_command(kind), runner)
+    return CommandResult(True, "Polices GNOME par défaut restaurées.")
 
 
 def set_extension_enabled(uuid: str, enabled: bool, runner: Runner = _default_runner) -> CommandResult:

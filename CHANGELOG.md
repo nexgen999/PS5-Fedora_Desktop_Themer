@@ -3,6 +3,17 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.3] - 2026-12-22
+
+### Ajouté
+- Catégorie **Paramètres** dans la page « Configurer » (et entrée « Paramètres » dans le menu principal, raccourci `Ctrl+,`) :
+  - **Affichage des fiches** : ouvrir les fiches d'éléments dans la fenêtre principale (par défaut) ou en popup ;
+  - **Barre de titre** : afficher ou masquer les boutons Réduire et Maximiser, et placer les boutons à gauche ou à droite (`gtk-decoration-layout`) ;
+  - **Polices d'écriture** : choix de la police et de sa taille pour l'interface, les documents, la chasse fixe (terminal) et les barres de titre, avec « Appliquer les polices » (`gsettings`) et « Polices par défaut ».
+
+### Modifié
+- Page « Parcourir » : la fiche détaillée d'un élément s'ouvre maintenant en pleine page dans la fenêtre principale, avec un bouton **Retour** (le mode popup reste disponible dans les paramètres).
+
 ## [0.1.2] - 2026-12-22
 
 ### Modifié
