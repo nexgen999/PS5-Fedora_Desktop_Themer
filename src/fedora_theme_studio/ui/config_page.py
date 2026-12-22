@@ -9,9 +9,9 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from .. import system_config  # noqa: E402
+from .. import presets, system_config  # noqa: E402
 from ..config import KIND_ICONS  # noqa: E402
 from ..scanner import FoundItem, default_items, scan_installed  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
@@ -787,6 +787,413 @@ class SettingsPane(Gtk.Box):
         self.page.window.toast(message)
 
 
+class PresetsPane(Gtk.Box):
+    """Presets de configuration : enregistrer, appliquer, exporter et importer (JSON ou ZIP complet)."""
+
+    def __init__(self, page: "ConfigPage") -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.page = page
+        self._busy = False
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        content.set_margin_top(18)
+        content.set_margin_bottom(22)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.add_css_class("config-pane")
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        head.add_css_class("config-header")
+        icon = Gtk.Image.new_from_icon_name("document-save-symbolic")
+        icon.set_pixel_size(24)
+        icon.set_valign(Gtk.Align.CENTER)
+        icon.add_css_class("config-pane-icon")
+        head.append(icon)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        titles.set_hexpand(True)
+        titles.append(make_label("Presets et sauvegardes", css=("title-2",)))
+        titles.append(
+            make_label(
+                "Enregistrez votre configuration complète (thème GTK et Shell, icônes, curseurs, fond d'écran, polices, extensions, réglages de l'application) et restaurez-la plus tard.",
+                css=("dim-label", "caption"),
+                wrap=True,
+            )
+        )
+        head.append(titles)
+        content.append(head)
+
+        # Presets enregistrés
+        content.append(make_label("Presets enregistrés", css=("heading",)))
+        self.presets_list = Gtk.ListBox()
+        self.presets_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.presets_list.add_css_class("boxed-list")
+        content.append(self.presets_list)
+        self.empty_label = make_label(
+            "Aucun preset enregistré. Utilisez « Enregistrer le preset actuel » ci-dessous.", css=("dim-label",), wrap=True
+        )
+        content.append(self.empty_label)
+
+        # Actions
+        content.append(make_label("Sauvegarde et restauration", css=("heading",)))
+        actions = Gtk.ListBox()
+        actions.set_selection_mode(Gtk.SelectionMode.NONE)
+        actions.add_css_class("boxed-list")
+
+        def add_action(title: str, subtitle: str, button_label: str, icon_name: str, callback) -> Gtk.Button:
+            row = Adw.ActionRow()
+            row.set_title(title)
+            row.set_subtitle(subtitle)
+            row.set_subtitle_lines(3)
+            prefix = Gtk.Image.new_from_icon_name(icon_name)
+            prefix.set_valign(Gtk.Align.CENTER)
+            row.add_prefix(prefix)
+            button = make_button(button_label, None, css=("pill",))
+            button.set_valign(Gtk.Align.CENTER)
+            button.connect("clicked", lambda *_: callback())
+            row.add_suffix(button)
+            actions.append(row)
+            return button
+
+        self.save_button = add_action(
+            "Enregistrer le preset actuel",
+            "Capture les réglages GNOME actuels, les polices, les extensions activées et les réglages de l'application.",
+            "Enregistrer",
+            "document-save-symbolic",
+            self._on_save_current,
+        )
+        self.export_button = add_action(
+            "Exporter le preset (.json)",
+            "Enregistre la configuration dans un simple fichier JSON, sans les fichiers des thèmes.",
+            "Exporter",
+            "document-send-symbolic",
+            self._on_export_json,
+        )
+        self.backup_button = add_action(
+            "Sauvegarder le thème complet (.zip)",
+            "Archive ZIP avec le preset et tous les fichiers : thèmes, icônes, curseurs, fonds d'écran et extensions installés.",
+            "Sauvegarder",
+            "package-x-generic-symbolic",
+            self._on_backup_zip,
+        )
+        self.import_button = add_action(
+            "Importer un fichier (.json ou .zip)",
+            "Applique un preset exporté, ou restaure une sauvegarde complète en recopiant les fichiers manquants.",
+            "Importer",
+            "document-open-symbolic",
+            self._on_import_file,
+        )
+        content.append(actions)
+
+        self.status_label = make_label("", css=("dim-label", "caption"), wrap=True, selectable=True)
+        content.append(self.status_label)
+
+        scroller.set_child(content)
+        self.append(scroller)
+        self.refresh()
+
+    # -- liste des presets --------------------------------------------------
+    def refresh(self) -> None:
+        while True:
+            child = self.presets_list.get_first_child()
+            if child is None:
+                break
+            self.presets_list.remove(child)
+        saved = presets.list_presets(self.page.paths)
+        self.presets_list.set_visible(bool(saved))
+        self.empty_label.set_visible(not saved)
+        for preset in saved:
+            row = Adw.ActionRow()
+            row.set_title(str(preset.get("name") or "Preset"))
+            row.set_subtitle(presets.preset_summary(preset))
+            row.set_subtitle_lines(3)
+            prefix = Gtk.Image.new_from_icon_name("document-save-symbolic")
+            prefix.set_valign(Gtk.Align.CENTER)
+            row.add_prefix(prefix)
+
+            apply_button = make_button("Appliquer", "emblem-ok-symbolic", css=("pill", "suggested-action"))
+            apply_button.set_valign(Gtk.Align.CENTER)
+            apply_button.connect("clicked", lambda _b, p=preset: self._apply_saved(p, _b))
+            row.add_suffix(apply_button)
+
+            export_button = make_button("", "document-send-symbolic", css=("flat",))
+            export_button.set_tooltip_text("Exporter ce preset en JSON")
+            export_button.set_valign(Gtk.Align.CENTER)
+            export_button.connect("clicked", lambda _b, p=preset: self._export_saved(p))
+            row.add_suffix(export_button)
+
+            delete_button = make_button("", "user-trash-symbolic", css=("flat",))
+            delete_button.set_tooltip_text("Supprimer ce preset")
+            delete_button.set_valign(Gtk.Align.CENTER)
+            delete_button.connect("clicked", lambda _b, p=preset: self._ask_delete(p))
+            row.add_suffix(delete_button)
+            self.presets_list.append(row)
+
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        for button in (self.save_button, self.export_button, self.backup_button, self.import_button):
+            button.set_sensitive(not busy)
+
+    def _finish(self, message: str, ok: bool = True) -> None:
+        self._set_busy(False)
+        self.status_label.set_text(message)
+        self.page.window.journal.append(message if ok else f"ERREUR : {message}")
+        self.page.window.toast(message)
+
+    # -- application --------------------------------------------------------
+    def _apply_worker_done(self, result: system_config.CommandResult) -> None:
+        self.page.window.on_item_changed()
+        self.page.window.apply_decoration_layout()
+        self.page.refresh_current()
+        self._finish(result.message or "Preset appliqué.", result.ok)
+
+    def _apply_saved(self, preset: dict[str, Any], button: Gtk.Button | None = None) -> None:
+        if self._busy:
+            return
+        self._set_busy(True)
+        if button is not None:
+            button.set_sensitive(False)
+        self.status_label.set_text(f"Application du preset « {preset.get('name')} »…")
+        paths = self.page.paths
+        manifest = self.page.window.manifest
+        config = self.page.window.config
+
+        def work():
+            return presets.apply_preset(preset, paths, manifest, config)
+
+        def error(exc: Exception) -> None:
+            if button is not None:
+                button.set_sensitive(True)
+            self._finish(str(exc) or "Échec de l'application du preset.", ok=False)
+
+        run_async(work, self._apply_worker_done, error)
+
+    # -- enregistrer --------------------------------------------------------
+    def _on_save_current(self) -> None:
+        if self._busy:
+            return
+        dialog = Adw.AlertDialog(
+            heading="Enregistrer le preset",
+            body="Donnez un nom à ce preset. Il sera enregistré dans votre dossier de configuration.",
+        )
+        entry = Gtk.Entry()
+        entry.set_text("Mon thème")
+        entry.set_activates_default(True)
+        entry.set_margin_top(8)
+        dialog.set_extra_child(entry)
+        dialog.add_response("cancel", "Annuler")
+        dialog.add_response("save", "Enregistrer")
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("save")
+
+        def on_response(_dialog, response: str) -> None:
+            if response != "save":
+                return
+            name = entry.get_text().strip() or "Mon thème"
+            self._set_busy(True)
+            paths = self.page.paths
+            manifest = self.page.window.manifest
+            config = self.page.window.config
+
+            def work():
+                return presets.save_named_preset(paths, manifest, config, name)
+
+            run_async(work, self._on_saved, self._on_error_all)
+
+        dialog.connect("response", on_response)
+        dialog.present(self.get_root())
+        entry.grab_focus()
+
+    def _on_saved(self, preset: dict[str, Any]) -> None:
+        self.refresh()
+        self._finish(f"Preset « {preset.get('name')} » enregistré.")
+
+    def _on_error_all(self, exc: Exception) -> None:
+        self._finish(str(exc) or "Opération impossible.", ok=False)
+
+    # -- export JSON --------------------------------------------------------
+    def _export_saved(self, preset: dict[str, Any]) -> None:
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Exporter le preset")
+        dialog.set_initial_name(f"{preset.get('name') or 'preset'}.json")
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name("Preset JSON (*.json)")
+        file_filter.add_pattern("*.json")
+        dialog.set_default_filter(file_filter)
+
+        def on_done(dlg: Gtk.FileDialog, result) -> None:
+            try:
+                gfile = dlg.save_finish(result)
+            except GLib.Error:
+                return
+            if gfile is None or not gfile.get_path():
+                return
+            try:
+                target = presets.write_preset_file(preset, gfile.get_path())
+            except Exception as exc:  # noqa: BLE001
+                self._on_error_all(exc)
+                return
+            self._finish(f"Preset exporté : {target}")
+
+        dialog.save(self.get_root(), None, on_done)
+
+    def _on_export_json(self) -> None:
+        if self._busy:
+            return
+        self._set_busy(True)
+        paths = self.page.paths
+        manifest = self.page.window.manifest
+        config = self.page.window.config
+        name = f"preset-{GLib.DateTime.new_now_local().format('%Y%m%d-%H%M')}"
+
+        def work():
+            return presets.build_preset(paths, manifest, config, name, include_items=True)
+
+        def done(preset: dict[str, Any]) -> None:
+            self._set_busy(False)
+            self._export_saved(preset)
+
+        run_async(work, done, self._on_error_all)
+
+    # -- sauvegarde ZIP complète --------------------------------------------
+    def _on_backup_zip(self) -> None:
+        if self._busy:
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Sauvegarder le thème complet")
+        stamp = GLib.DateTime.new_now_local().format("%Y%m%d-%H%M")
+        dialog.set_initial_name(f"fedora-theme-studio-backup-{stamp}.zip")
+        file_filter = Gtk.FileFilter()
+        file_filter.set_name("Sauvegarde ZIP (*.zip)")
+        file_filter.add_pattern("*.zip")
+        dialog.set_default_filter(file_filter)
+
+        def on_done(dlg: Gtk.FileDialog, result) -> None:
+            try:
+                gfile = dlg.save_finish(result)
+            except GLib.Error:
+                return
+            if gfile is None or not gfile.get_path():
+                return
+            self._start_backup(gfile.get_path())
+
+        dialog.save(self.get_root(), None, on_done)
+
+    def _start_backup(self, target: str) -> None:
+        self._set_busy(True)
+        self.status_label.set_text("Création de la sauvegarde complète…")
+        paths = self.page.paths
+        manifest = self.page.window.manifest
+        config = self.page.window.config
+
+        def work():
+            items = scan_installed(paths, manifest)
+            stamp = GLib.DateTime.new_now_local().format("%d/%m/%Y %H:%M")
+            preset = presets.build_preset(paths, manifest, config, f"Sauvegarde {stamp}", include_items=True)
+            path = presets.export_backup_zip(preset, items, paths, target)
+            return path, len(preset.get("items") or [])
+
+        def done(result) -> None:
+            path, count = result
+            self.refresh()
+            self._finish(f"Sauvegarde complète créée ({count} élément(s)) : {path}")
+
+        run_async(work, done, self._on_error_all)
+
+    # -- import JSON ou ZIP -------------------------------------------------
+    def _on_import_file(self) -> None:
+        if self._busy:
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title("Importer un preset ou une sauvegarde")
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        all_filter = Gtk.FileFilter()
+        all_filter.set_name("Presets et sauvegardes (*.json, *.zip)")
+        all_filter.add_pattern("*.json")
+        all_filter.add_pattern("*.zip")
+        zip_filter = Gtk.FileFilter()
+        zip_filter.set_name("Sauvegarde complète (*.zip)")
+        zip_filter.add_pattern("*.zip")
+        json_filter = Gtk.FileFilter()
+        json_filter.set_name("Preset JSON (*.json)")
+        json_filter.add_pattern("*.json")
+        filters.append(all_filter)
+        filters.append(zip_filter)
+        filters.append(json_filter)
+        dialog.set_filters(filters)
+        dialog.set_default_filter(all_filter)
+
+        def on_done(dlg: Gtk.FileDialog, result) -> None:
+            try:
+                gfile = dlg.open_finish(result)
+            except GLib.Error:
+                return
+            if gfile is None or not gfile.get_path():
+                return
+            self._start_import(gfile.get_path())
+
+        dialog.open(self.get_root(), None, on_done)
+
+    def _start_import(self, path: str) -> None:
+        if self._busy:
+            return
+        self._set_busy(True)
+        self.status_label.set_text("Import en cours…")
+        paths = self.page.paths
+        manifest = self.page.window.manifest
+        config = self.page.window.config
+
+        def work():
+            if path.lower().endswith(".zip"):
+                return presets.import_backup_zip(path, paths, config, manifest)
+            preset = presets.load_preset_file(path)
+            result = presets.apply_preset(preset, paths, manifest, config)
+            if not result.ok:
+                raise presets.PresetError(result.message or "Échec de l'application du preset.")
+            return preset, 0
+
+        def done(result) -> None:
+            preset, copied = result
+            extra = f" ({copied} fichier(s) restauré(s))" if copied else ""
+            self.page.window.on_item_changed()
+            self.page.window.apply_decoration_layout()
+            self.page.refresh_current()
+            self.refresh()
+            self._finish(f"Preset « {preset.get('name') or Path(path).name} » importé et appliqué{extra}.")
+
+        run_async(work, done, self._on_error_all)
+
+    # -- suppression --------------------------------------------------------
+    def _ask_delete(self, preset: dict[str, Any]) -> None:
+        dialog = Adw.AlertDialog(
+            heading=f"Supprimer le preset « {preset.get('name')} » ?",
+            body="Le fichier de ce preset sera supprimé de votre dossier de configuration.",
+        )
+        dialog.add_response("cancel", "Annuler")
+        dialog.add_response("delete", "Supprimer")
+        dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_close_response("cancel")
+        dialog.set_default_response("cancel")
+
+        def on_response(_dialog, response: str) -> None:
+            if response != "delete":
+                return
+            try:
+                presets.delete_preset_file(str(preset.get("_path") or ""))
+            except OSError as exc:
+                self._on_error_all(exc)
+                return
+            self.refresh()
+            self._finish(f"Preset « {preset.get('name')} » supprimé.")
+
+        dialog.connect("response", on_response)
+        dialog.present(self.get_root())
+
+
 class _ConfigSidebar(Gtk.Box):
     """Barre latérale gauche avec une entrée par catégorie."""
 
@@ -893,6 +1300,7 @@ class ConfigPage(Gtk.Box):
         ("wallpapers", "Fond d'écran", "Fond d'écran du bureau et de l'écran de verrouillage.", "image-x-generic-symbolic"),
         ("extensions", "Extensions GNOME", "Activez ou désactivez les extensions GNOME Shell installées.", "application-x-addon-symbolic"),
         ("settings", "Paramètres", "Fiches en pleine page ou popup, boutons de la barre de titre et polices d'écriture GNOME.", "preferences-other-symbolic"),
+        ("presets", "Presets et sauvegardes", "Enregistrez, exportez et restaurez votre configuration complète (JSON ou sauvegarde ZIP).", "document-save-symbolic"),
     )
 
     def __init__(self, window: Any) -> None:
@@ -904,6 +1312,7 @@ class ConfigPage(Gtk.Box):
         self.wallpaper_pane: WallpaperPane | None = None
         self.extensions_pane: ExtensionsPane | None = None
         self.settings_pane: SettingsPane | None = None
+        self.presets_pane: PresetsPane | None = None
         self._pending_items: list[FoundItem] = []
         self._pending_selection: tuple[str, Any] | None = None
         self._current_kind = "gtk"
@@ -928,6 +1337,9 @@ class ConfigPage(Gtk.Box):
             elif kind == "settings":
                 pane = SettingsPane(self)
                 self.settings_pane = pane
+            elif kind == "presets":
+                pane = PresetsPane(self)
+                self.presets_pane = pane
             else:
                 pane = ChoicePane(self, kind, title, hint, icon_name)
                 self.choice_panes[kind] = pane
@@ -955,6 +1367,8 @@ class ConfigPage(Gtk.Box):
     # -- données ------------------------------------------------------------
     def refresh(self) -> None:
         self._pending_items = scan_installed(self.paths, self.window.manifest)
+        if self.presets_pane is not None:
+            self.presets_pane.refresh()
         self.refresh_current()
 
     def refresh_current(self) -> None:

@@ -3,6 +3,19 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.7] - 2026-12-22
+
+### Ajouté
+- **Presets et sauvegardes** (nouvelle entrée dans Configurer) :
+  - **Enregistrer le preset actuel** : capture le thème GTK et GNOME Shell, les icônes, les curseurs, le fond d'écran, les polices, les extensions activées et les réglages de l'application.
+  - **Appliquer** un preset enregistré, l'**exporter en JSON** ou le **supprimer**.
+  - **Sauvegarder le thème complet (.zip)** : archive ZIP avec le preset et tous les fichiers des éléments installés (thèmes, icônes, curseurs, fonds d'écran, extensions).
+  - **Importer un fichier (.json ou .zip)** : applique un preset exporté, ou restaure une sauvegarde complète en recopiant les fichiers et en réappliquant les réglages.
+  - Fichiers des presets enregistrés dans `~/.config/fedora-theme-studio/presets/`.
+
+### Modifié
+- Page **Installés** : la barre de filtres affiche maintenant une puce par catégorie (**Tout**, **Thème GTK**, **Thème GNOME Shell**, **Icônes**, **Curseurs**, **Fond d'écran**, **Extension GNOME**) avec le nombre d'éléments, aux couleurs du thème (puce active en couleur d'accentuation).
+
 ## [0.1.6] - 2026-12-22
 
 ### Ajouté

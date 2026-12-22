@@ -256,3 +256,33 @@
 .installed-list row {
   padding: 8px 6px;
 }
+
+
+.category-filters {
+  padding: 3px 0;
+}
+
+.category-chip {
+  border-radius: 999px;
+  padding: 5px 14px;
+  min-height: 0;
+  font-weight: 600;
+  background-color: alpha(currentColor, 0.07);
+  border: 1px solid alpha(currentColor, 0.10);
+  box-shadow: none;
+  color: alpha(currentColor, 0.85);
+}
+
+.category-chip:hover {
+  background-color: alpha(currentColor, 0.12);
+}
+
+.category-chip:checked {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+  border-color: transparent;
+}
+
+.category-chip:checked:hover {
+  background-color: shade(@accent_bg_color, 1.08);
+}

@@ -73,19 +73,17 @@ class InstalledPage(Gtk.Box):
         header.append(head_titles)
         root.append(header)
 
-        # Filtres
-        filters = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        filters.add_css_class("linked")
-        filters.set_halign(Gtk.Align.START)
+        # Filtres par catégorie (reconstruits à chaque actualisation)
+        self.filters_scroller = Gtk.ScrolledWindow()
+        self.filters_scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        self.filters_scroller.set_propagate_natural_height(True)
+        self.filters_scroller.set_hexpand(True)
+        self.filters_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.filters_box.add_css_class("category-filters")
+        self.filters_scroller.set_child(self.filters_box)
+        root.append(self.filters_scroller)
         self._filter_buttons: dict[str, Gtk.ToggleButton] = {}
-        for key, label in (("all", "Tout"), ("managed", "Installés par l'application"), ("system", "Détectés sur le système")):
-            button = Gtk.ToggleButton(label=label)
-            button.add_css_class("flat")
-            button.connect("toggled", self._on_filter_toggled, key)
-            filters.append(button)
-            self._filter_buttons[key] = button
-        self._filter_buttons["all"].set_active(True)
-        root.append(filters)
+        self._updating_filters = False
 
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         root.append(self.list_box)
@@ -97,7 +95,40 @@ class InstalledPage(Gtk.Box):
         self.refresh()
 
     # -- filtres ------------------------------------------------------------
+    def _ordered_kinds(self, items: list[FoundItem]) -> list[str]:
+        order = [c.key for c in CATEGORIES]
+        present = {it.kind for it in items}
+        return [k for k in order if k in present] + sorted(k for k in present if k not in order)
+
+    def _rebuild_filters(self) -> None:
+        self._updating_filters = True
+        try:
+            while True:
+                child = self.filters_box.get_first_child()
+                if child is None:
+                    break
+                self.filters_box.remove(child)
+            self._filter_buttons.clear()
+            kinds = self._ordered_kinds(self._items)
+            if self._filter != "all" and self._filter not in kinds:
+                self._filter = "all"
+            entries = [("all", f"Tout ({len(self._items)})")]
+            for kind in kinds:
+                count = sum(1 for it in self._items if it.kind == kind)
+                entries.append((kind, f"{KIND_LABELS.get(kind, kind)} ({count})"))
+            for key, label in entries:
+                button = Gtk.ToggleButton(label=label)
+                button.add_css_class("category-chip")
+                button.set_active(key == self._filter)
+                button.connect("toggled", self._on_filter_toggled, key)
+                self.filters_box.append(button)
+                self._filter_buttons[key] = button
+        finally:
+            self._updating_filters = False
+
     def _on_filter_toggled(self, button: Gtk.ToggleButton, key: str) -> None:
+        if self._updating_filters:
+            return
         if not button.get_active():
             # On garde toujours un filtre actif.
             if self._filter == key:
@@ -106,17 +137,19 @@ class InstalledPage(Gtk.Box):
         if self._filter == key:
             return
         self._filter = key
-        for other_key, other in self._filter_buttons.items():
-            if other_key != key and other.get_active():
-                other.set_active(False)
+        self._updating_filters = True
+        try:
+            for other_key, other in self._filter_buttons.items():
+                if other_key != key and other.get_active():
+                    other.set_active(False)
+        finally:
+            self._updating_filters = False
         self._rebuild()
 
     def _matches_filter(self, item: FoundItem) -> bool:
-        if self._filter == "managed":
-            return item.managed
-        if self._filter == "system":
-            return not item.managed
-        return True
+        if self._filter == "all":
+            return True
+        return item.kind == self._filter
 
     # -- données ------------------------------------------------------------
     def refresh(self) -> None:
@@ -126,6 +159,7 @@ class InstalledPage(Gtk.Box):
             self.stack.set_visible_child_name("empty")
             return
         self.stack.set_visible_child_name("list")
+        self._rebuild_filters()
         self._rebuild()
 
     def _rebuild(self) -> None:
@@ -144,13 +178,11 @@ class InstalledPage(Gtk.Box):
         if detected:
             parts.append(f"{detected} détecté(s) sur le système")
         self.summary_label.set_text(" · ".join(parts))
-        self._filter_buttons["managed"].set_label(f"Application ({managed})")
-        self._filter_buttons["system"].set_label(f"Système ({detected})")
 
         visible = [it for it in items if self._matches_filter(it)]
         if not visible:
             empty = make_label(
-                "Aucun élément pour ce filtre." if self._filter != "all" else "Aucun élément.", css=("dim-label",), wrap=True
+                "Aucun élément pour cette catégorie." if self._filter != "all" else "Aucun élément.", css=("dim-label",), wrap=True
             )
             empty.set_margin_top(12)
             self.list_box.append(empty)

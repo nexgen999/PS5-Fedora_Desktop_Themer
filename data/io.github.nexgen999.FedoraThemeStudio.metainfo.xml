@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.7" date="2026-12-22">
+      <description>
+        <p>Presets et sauvegardes complètes en JSON ou ZIP, et filtres de la page Installés par catégorie.</p>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-12-22">
       <description>
         <p>Bouton Ouvrir le dossier par catégorie, page Configurer allégée et page Installés refaite avec filtres et groupes par catégorie.</p>

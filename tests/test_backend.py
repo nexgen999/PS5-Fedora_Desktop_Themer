@@ -26,6 +26,7 @@ from fedora_theme_studio.api import (  # noqa: E402
 )
 from fedora_theme_studio.config import AppConfig, AppPaths, detect_kind, sanitize_name  # noqa: E402
 from fedora_theme_studio.installer import (  # noqa: E402
+    InstalledEntry,
     InstallError,
     Manifest,
     install_archive,
@@ -485,6 +486,133 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(entry.id, -77)
             self.assertTrue((paths.extensions_dir / "ego@example.com" / "metadata.json").is_file())
             self.assertTrue((paths.extensions_dir / "ego@example.com" / "extension.js").is_file())
+
+    def test_presets_roundtrip_json_and_zip(self) -> None:
+        import zipfile
+
+        from fedora_theme_studio import presets, system_config
+        from fedora_theme_studio.config import AppConfig
+        from fedora_theme_studio.scanner import scan_installed
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            paths = AppPaths(data_dir=base / "data1", config_dir=base / "config1", cache_dir=base / "cache1")
+            theme = paths.themes_dir / "WhiteSur-Dark"
+            (theme / "gtk-3.0").mkdir(parents=True)
+            (theme / "gtk-3.0" / "gtk.css").write_text("/* css */", encoding="utf-8")
+            wallpaper = paths.backgrounds_dir / "beach.jpg"
+            wallpaper.parent.mkdir(parents=True, exist_ok=True)
+            wallpaper.write_bytes(b"jpgdata")
+            ext = paths.extensions_dir / "dock@example.com"
+            ext.mkdir(parents=True, exist_ok=True)
+            (ext / "metadata.json").write_text('{"uuid": "dock@example.com", "name": "Dock"}', encoding="utf-8")
+            manifest = Manifest(paths.manifest_file)
+            manifest.add(
+                InstalledEntry(
+                    id=123,
+                    name="WhiteSur-Dark",
+                    kind="gtk",
+                    paths=[str(theme)],
+                    file_count=1,
+                )
+            )
+            config = AppConfig(detail_view="popup", titlebar_minimize=False, titlebar_buttons_left=True)
+
+            calls: list[tuple[str, object]] = []
+            current = system_config.CurrentSettings(
+                gtk="WhiteSur-Dark",
+                shell="",
+                icons="Papirus",
+                cursors="WhiteSur-cursors",
+                wallpaper=wallpaper.resolve().as_uri(),
+                fonts={"interface": "Cantarell 12", "monospace": "Mono 10"},
+                enabled_extensions={"dock@example.com"},
+            )
+            originals = {
+                "read_current": system_config.read_current,
+                "apply_setting": system_config.apply_setting,
+                "apply_fonts": system_config.apply_fonts,
+                "apply_wallpaper": system_config.apply_wallpaper,
+                "set_extension_enabled": system_config.set_extension_enabled,
+            }
+            system_config.read_current = lambda runner=None: current  # type: ignore[assignment]
+            system_config.apply_setting = lambda kind, value, runner=None: (  # type: ignore[assignment]
+                calls.append((kind, value)) or system_config.CommandResult(True, f"{kind} ok")
+            )
+            system_config.apply_fonts = lambda fonts, runner=None: (  # type: ignore[assignment]
+                calls.append(("fonts", dict(fonts))) or system_config.CommandResult(True, "polices ok")
+            )
+            system_config.apply_wallpaper = lambda value, runner=None: (  # type: ignore[assignment]
+                calls.append(("wallpapers", value)) or system_config.CommandResult(True, "fond ok")
+            )
+            system_config.set_extension_enabled = lambda uuid, enabled, runner=None: (  # type: ignore[assignment]
+                calls.append(("extension", (uuid, enabled))) or system_config.CommandResult(True, "ext ok")
+            )
+            try:
+                preset = presets.save_named_preset(paths, manifest, config, "Mon Bureau")
+                self.assertTrue(Path(preset["_path"]).is_file())
+                self.assertEqual(preset["settings"]["gtk"], "WhiteSur-Dark")
+                self.assertTrue(preset["settings"]["wallpaper"].startswith("data:"))
+                self.assertEqual(preset["app"]["detail_view"], "popup")
+                saved = presets.list_presets(paths)
+                self.assertEqual(len(saved), 1)
+                self.assertIn("WhiteSur-Dark", presets.preset_summary(saved[0]))
+
+                # Export JSON et relecture
+                json_file = presets.write_preset_file(preset, base / "export" / "mon-preset")
+                self.assertEqual(json_file.suffix, ".json")
+                loaded = presets.load_preset_file(json_file)
+                self.assertEqual(loaded["name"], "Mon Bureau")
+                with self.assertRaises(presets.PresetError):
+                    presets.validate_preset({"format": "autre"})
+                bad_file = base / "bad.json"
+                bad_file.write_text("{\"hello\": 1}", encoding="utf-8")
+                with self.assertRaises(presets.PresetError):
+                    presets.load_preset_file(bad_file)
+
+                # Archive ZIP complète
+                items = scan_installed(paths, manifest)
+                archive = presets.export_backup_zip(preset, items, paths, base / "backup.zip")
+                self.assertTrue(archive.is_file())
+                with zipfile.ZipFile(archive) as zf:
+                    names = zf.namelist()
+                self.assertIn("preset.json", names)
+                self.assertIn("files/gtk/WhiteSur-Dark/gtk-3.0/gtk.css", names)
+                self.assertIn("files/wallpapers/beach.jpg", names)
+                self.assertIn("files/extensions/dock@example.com/metadata.json", names)
+
+                # Restauration dans un autre dossier
+                paths2 = AppPaths(data_dir=base / "data2", config_dir=base / "config2", cache_dir=base / "cache2")
+                manifest2 = Manifest(paths2.manifest_file)
+                config2 = AppConfig()
+                calls.clear()
+                restored, copied = presets.import_backup_zip(archive, paths2, config2, manifest2)
+                self.assertEqual(restored["name"], "Mon Bureau")
+                self.assertGreaterEqual(copied, 3)
+                self.assertTrue((paths2.themes_dir / "WhiteSur-Dark" / "gtk-3.0" / "gtk.css").is_file())
+                self.assertTrue((paths2.backgrounds_dir / "beach.jpg").is_file())
+                self.assertTrue((paths2.extensions_dir / "dock@example.com" / "metadata.json").is_file())
+                self.assertEqual(config2.detail_view, "popup")
+                self.assertFalse(config2.titlebar_minimize)
+                self.assertTrue(config2.titlebar_buttons_left)
+                self.assertTrue(manifest2.all())
+                kinds = {entry.kind for entry in manifest2.all()}
+                self.assertIn("gtk", kinds)
+                self.assertIn(("gtk", "WhiteSur-Dark"), calls)
+                self.assertIn(("icons", "Papirus"), calls)
+                self.assertIn(("cursors", "WhiteSur-cursors"), calls)
+                self.assertIn(("fonts", {"interface": "Cantarell 12", "monospace": "Mono 10"}), calls)
+                self.assertIn(("extension", ("dock@example.com", True)), calls)
+                wallpaper_calls = [value for kind, value in calls if kind == "wallpapers"]
+                self.assertTrue(wallpaper_calls and wallpaper_calls[0].endswith("backgrounds/beach.jpg"))
+                scanned = scan_installed(paths2, manifest2)
+                self.assertTrue(any(it.kind == "gtk" and it.name == "WhiteSur-Dark" for it in scanned))
+
+                presets.delete_preset_file(preset["_path"])
+                self.assertEqual(presets.list_presets(paths), [])
+            finally:
+                for name, original in originals.items():
+                    setattr(system_config, name, original)
 
     def test_asset_contains_minimal_files(self) -> None:
         """L'archive de release ne doit contenir que le code nécessaire."""
