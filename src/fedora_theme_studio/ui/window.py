@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -270,6 +271,28 @@ class StudioWindow(Adw.ApplicationWindow):
         self.installed_page.refresh()
         self.config_page.refresh()
         self.browse_page.update_installed_state()
+
+    def open_folder(self, kind: str) -> None:
+        """Ouvre le dossier de destination GNOME correspondant à la catégorie."""
+        try:
+            target = self.paths.target_dir(kind)
+        except ValueError:
+            return
+        self.open_path(target)
+
+    def open_path(self, target: Path) -> None:
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+            uri = target.resolve().as_uri()
+            try:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+            except GLib.Error:
+                subprocess.Popen(["xdg-open", str(target)])
+            self.journal.append(f"Dossier ouvert : {target}")
+        except Exception as exc:  # noqa: BLE001 - message à l'utilisateur
+            message = f"Impossible d'ouvrir le dossier : {exc}"
+            self.journal.append(f"ERREUR : {message}")
+            self.toast(message)
 
     def open_config_for(self, kind: str, target: Any) -> None:
         """Ouvre la page Configurer et sélectionne l'élément demandé (FoundItem, nom ou chemin)."""

@@ -207,3 +207,52 @@
   border-radius: 6px;
   box-shadow: 0 6px 24px alpha(black, 0.35);
 }
+
+
+.config-header {
+  padding: 2px;
+}
+
+.config-row-title {
+  font-weight: 600;
+}
+
+.config-footer {
+  padding-top: 12px;
+  border-top: 1px solid alpha(currentColor, 0.08);
+}
+
+.installed-group-header {
+  margin-left: 4px;
+  margin-bottom: -4px;
+}
+
+.installed-group-title {
+  font-weight: 700;
+}
+
+.count-pill {
+  background-color: alpha(currentColor, 0.10);
+  color: alpha(currentColor, 0.75);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-weight: 600;
+}
+
+.badge-system {
+  background-color: alpha(currentColor, 0.10);
+  color: alpha(currentColor, 0.75);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-weight: 600;
+}
+
+.installed-icon {
+  background-color: alpha(@accent_bg_color, 0.14);
+  color: @accent_color;
+  border-radius: 10px;
+}
+
+.installed-list row {
+  padding: 8px 6px;
+}

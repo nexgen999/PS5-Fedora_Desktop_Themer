@@ -1,4 +1,4 @@
-# Guide d'utilisation — Fedora Theme Studio 0.1.5
+# Guide d'utilisation — Fedora Theme Studio 0.1.6
 
 Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
 
@@ -75,6 +75,9 @@ La page **Installés** scanne automatiquement :
 
 Les éléments installés par l'application sont marqués « Installé le … », les autres « Détecté sur le système ».
 Chaque ligne propose **Configurer** (icône engrenage) et **Supprimer** (corbeille, avec confirmation).
+
+Le bouton **Ouvrir le dossier** de la barre latérale de **Configurer** ouvre le dossier GNOME de la catégorie en cours
+(~/.local/share/themes, icons, backgrounds ou gnome-shell/extensions).
 
 La page **Configurer** permet de choisir et d'appliquer directement à GNOME :
 

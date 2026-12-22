@@ -3,6 +3,16 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.1.6] - 2026-12-22
+
+### Ajouté
+- Bouton **Ouvrir le dossier** dans la page Configurer : il ouvre le dossier GNOME de la catégorie en cours (thèmes, icônes, curseurs, fonds d'écran ou extensions). Le bouton est masqué pour les Paramètres.
+- Bouton **Ouvrir le dossier** sur chaque élément de la page Installés.
+
+### Modifié
+- Page **Configurer** allégée : l'aperçu vide en bas de la liste des thèmes, icônes et curseurs est supprimé. En-tête, badge « Actuel », lignes de la liste et barre « Appliquer » restylés.
+- Page **Installés** refaite : en-tête avec compteurs, filtres **Tout / Application / Système**, groupes par catégorie avec icône et nombre d'éléments, lignes avec badge Application ou Système et boutons Ouvrir le dossier, Configurer et Supprimer.
+
 ## [0.1.5] - 2026-12-22
 
 ### Ajouté

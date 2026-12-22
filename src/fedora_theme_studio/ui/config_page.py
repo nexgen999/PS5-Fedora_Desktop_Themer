@@ -82,8 +82,10 @@ class _BasePane(Gtk.Box):
         self.set_margin_bottom(18)
         self.set_margin_start(20)
         self.set_margin_end(20)
+        self.add_css_class("config-pane")
 
-        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        head.add_css_class("config-header")
         icon = Gtk.Image.new_from_icon_name(icon_name)
         icon.set_pixel_size(24)
         icon.set_valign(Gtk.Align.CENTER)
@@ -106,6 +108,7 @@ class _BasePane(Gtk.Box):
 
     def _action_row(self, apply_label: str = "Appliquer") -> Gtk.Box:
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        row.add_css_class("config-footer")
         self.apply_button = make_button(apply_label, "emblem-ok-symbolic", css=("suggested-action", "pill"))
         self.apply_button.set_sensitive(False)
         row.append(self.apply_button)
@@ -142,24 +145,6 @@ class ChoicePane(_BasePane):
         self.empty_label.set_visible(False)
         self.append(self.empty_label)
 
-        # Aperçu sous la liste
-        self.preview_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.preview_card.add_css_class("preview-card")
-        self.preview_picture = Gtk.Picture()
-        self.preview_frame = _make_preview_frame(self.preview_picture, 190)
-        self.preview_frame.set_visible(False)
-        self.preview_placeholder = make_label(
-            "Aperçu indisponible pour cet élément.", css=("dim-label", "caption"), justify="center", xalign=0.5
-        )
-        self.preview_placeholder.set_size_request(-1, 190)
-        self.preview_placeholder.set_valign(Gtk.Align.CENTER)
-        self.preview_placeholder.set_vexpand(False)
-        self.preview_card.append(self.preview_frame)
-        self.preview_card.append(self.preview_placeholder)
-        self.preview_caption = make_label("", css=("dim-label", "caption"), ellipsize="end")
-        self.preview_card.append(self.preview_caption)
-        self.append(self.preview_card)
-
         self.append(self._action_row())
         self.apply_button.connect("clicked", self._on_apply)
 
@@ -179,15 +164,16 @@ class ChoicePane(_BasePane):
                 row = Gtk.ListBoxRow()
                 row.item = item  # type: ignore[attr-defined]
                 box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-                box.set_margin_top(8)
-                box.set_margin_bottom(8)
-                box.set_margin_start(10)
-                box.set_margin_end(10)
-                box.append(_make_thumb(item))
+                box.set_margin_top(10)
+                box.set_margin_bottom(10)
+                box.set_margin_start(12)
+                box.set_margin_end(12)
+                box.add_css_class("config-row")
+                box.append(_make_thumb(item, 42))
                 texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
                 texts.set_hexpand(True)
                 texts.set_valign(Gtk.Align.CENTER)
-                texts.append(make_label(item.name, css=("heading",), ellipsize="end"))
+                texts.append(make_label(item.name, css=("config-row-title",), ellipsize="end"))
                 subtitle = item.detail or ("Installé" if item.managed else "Détecté sur le système")
                 if not item.is_default and item.path:
                     subtitle = f"{subtitle} · {Path(item.path).name}"
@@ -212,11 +198,9 @@ class ChoicePane(_BasePane):
                 self.listbox.select_row(target_row)
                 self._selected = target_row.item  # type: ignore[attr-defined]
                 self.apply_button.set_sensitive(True)
-                self._update_preview(self._selected)
             else:
                 self._selected = None
                 self.apply_button.set_sensitive(False)
-                self._update_preview(None)
         finally:
             self._updating = False
 
@@ -240,28 +224,6 @@ class ChoicePane(_BasePane):
         self._selected = item
         self.apply_button.set_sensitive(item is not None)
         self.status_label.set_text("")
-        self._update_preview(item)
-
-    def _update_preview(self, item: FoundItem | None) -> None:
-        if item is None:
-            self.preview_frame.set_visible(False)
-            self.preview_placeholder.set_visible(True)
-            self.preview_placeholder.set_text("Sélectionnez un élément pour voir son aperçu.")
-            self.preview_caption.set_text("")
-            return
-        has_picture = not item.is_default and _set_picture(self.preview_picture, item.preview)
-        self.preview_frame.set_visible(has_picture)
-        self.preview_placeholder.set_visible(not has_picture)
-        if has_picture:
-            self.preview_placeholder.set_text("")
-        elif item.is_default:
-            self.preview_placeholder.set_text(f"{item.name} — réglage par défaut de GNOME")
-        else:
-            self.preview_placeholder.set_text("Aucune image d'aperçu dans ce thème.")
-        caption = item.name
-        if item.path:
-            caption = f"{caption} · {item.path}"
-        self.preview_caption.set_text(caption)
 
     def _on_apply(self, *_args) -> None:
         item = self._selected
@@ -866,13 +828,41 @@ class _ConfigSidebar(Gtk.Box):
             self._rows[kind] = row
         self.append(self.listbox)
 
+        footer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        footer.set_margin_start(10)
+        footer.set_margin_end(10)
+        footer.set_margin_bottom(12)
+        footer.set_margin_top(6)
+        separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        separator.set_margin_bottom(6)
+        footer.append(separator)
+        self.folder_button = make_button("Ouvrir le dossier", "folder-open-symbolic", css=("flat",))
+        self.folder_button.set_halign(Gtk.Align.FILL)
+        self.folder_button.set_tooltip_text("Ouvrir le dossier GNOME de la catégorie dans le gestionnaire de fichiers")
+        self.folder_button.connect("clicked", lambda *_: page.open_current_folder())
+        footer.append(self.folder_button)
         refresh_button = make_button("Actualiser", "view-refresh-symbolic", css=("flat",))
-        refresh_button.set_margin_start(10)
-        refresh_button.set_margin_end(10)
-        refresh_button.set_margin_bottom(12)
         refresh_button.set_halign(Gtk.Align.FILL)
         refresh_button.connect("clicked", lambda *_: page.refresh())
-        self.append(refresh_button)
+        footer.append(refresh_button)
+        self.append(footer)
+        self.set_folder_kind("gtk")
+
+    FOLDER_LABELS = {
+        "gtk": "Ouvrir le dossier des thèmes",
+        "shell": "Ouvrir le dossier des thèmes",
+        "icons": "Ouvrir le dossier des icônes",
+        "cursors": "Ouvrir le dossier des curseurs",
+        "wallpapers": "Ouvrir le dossier des fonds d'écran",
+        "extensions": "Ouvrir le dossier des extensions",
+    }
+
+    def set_folder_kind(self, kind: str) -> None:
+        has_folder = kind in self.FOLDER_LABELS
+        self.folder_button.set_visible(has_folder)
+        self.folder_button.set_sensitive(has_folder)
+        if has_folder:
+            self.folder_button.set_tooltip_text(self.FOLDER_LABELS[kind])
 
     def select_kind(self, kind: str) -> None:
         row = self._rows.get(kind)
@@ -954,6 +944,10 @@ class ConfigPage(Gtk.Box):
         self._current_kind = kind
         self.stack.set_visible_child_name(kind)
         self.sidebar.select_kind(kind)
+        self.sidebar.set_folder_kind(kind)
+
+    def open_current_folder(self) -> None:
+        self.window.open_folder(self._current_kind)
 
     def current_kind(self) -> str:
         return self._current_kind

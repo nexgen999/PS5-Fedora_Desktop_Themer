@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.6" date="2026-12-22">
+      <description>
+        <p>Bouton Ouvrir le dossier par catégorie, page Configurer allégée et page Installés refaite avec filtres et groupes par catégorie.</p>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-22">
       <description>
         <p>Fiche d'un élément avec onglets Description et Téléchargement, description encadrée et visionneuse d'images avec zoom et défilement.</p>
