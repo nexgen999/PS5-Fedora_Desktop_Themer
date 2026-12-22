@@ -115,15 +115,28 @@ def fetch_latest_release(repo: str = GITHUB_REPO, timeout: float = 20.0) -> dict
 
 def _fetch_main_version(repo: str = GITHUB_REPO, timeout: float = 15.0, branch: str = "main") -> str:
     """Lit la version de l'application dans la branche principale du dépôt."""
-    url = f"https://raw.githubusercontent.com/{repo}/{branch}/src/fedora_theme_studio/__init__.py"
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
+    text = ""
+    # 1) API GitHub (contenu toujours à jour, sans cache CDN).
+    api_url = f"https://api.github.com/repos/{repo}/contents/src/fedora_theme_studio/__init__.py?ref={branch}"
+    headers = _github_headers()
+    headers["Accept"] = "application/vnd.github.raw"
+    req = urllib.request.Request(api_url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             text = resp.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        raise UpdateError(f"GitHub a répondu avec le code HTTP {exc.code}.") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise UpdateError(f"Impossible de joindre GitHub : {exc}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        text = ""
+    if not text:
+        # 2) Repli : fichier brut de la branche.
+        raw_url = f"https://raw.githubusercontent.com/{repo}/{branch}/src/fedora_theme_studio/__init__.py"
+        req = urllib.request.Request(raw_url, headers={"User-Agent": USER_AGENT, "Accept": "text/plain"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                text = resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            raise UpdateError(f"GitHub a répondu avec le code HTTP {exc.code}.") from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise UpdateError(f"Impossible de joindre GitHub : {exc}") from exc
     match = re.search(r'__version__\s*=\s*["\']([^"\']+)["\']', text)
     if not match:
         raise UpdateError("Version introuvable dans le dépôt GitHub.")
@@ -246,6 +259,11 @@ def _validate_archive(archive: Path) -> None:
     try:
         with zipfile.ZipFile(archive) as zf:
             names = set(zf.namelist())
+            # Les archives d'étiquette / de branche GitHub placent tout dans un dossier racine.
+            first_parts = {name.split("/", 1)[0] for name in names if "/" in name}
+            if len(first_parts) == 1 and all("/" in name for name in names if name.strip("/")):
+                prefix = next(iter(first_parts)) + "/"
+                names = {name[len(prefix):] if name.startswith(prefix) else "" for name in names}
             for member in REQUIRED_MEMBERS:
                 if member not in names:
                     raise UpdateError(f"Archive de mise à jour incomplète : {member} manquant.")
