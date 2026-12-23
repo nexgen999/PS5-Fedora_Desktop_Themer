@@ -20,6 +20,7 @@ jobs:
             src
             bin
             data
+            packaging
             CHANGELOG.md
           sparse-checkout-cone-mode: false
 
@@ -33,6 +34,7 @@ jobs:
           version = re.search(r'__version__\s*=\s*"([^"]+)"', text).group(1)
           print(f"version={version}")
           print(f"asset=fedora-theme-studio-{version}.zip")
+          print(f"rpm=fedora-theme-studio-{version}.rpm")
           PY
 
       - name: Build minimal app archive
@@ -51,11 +53,45 @@ jobs:
           (cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/dist/${{ steps.version.outputs.asset }}" src bin data CHANGELOG.md)
           unzip -l "dist/${{ steps.version.outputs.asset }}"
 
+      - name: Install RPM build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends rpm
+
+      - name: Build RPM package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.version }}"
+          TOPDIR="$PWD/rpmbuild"
+          APP_DIR="$PWD/rpm-stage"
+          rm -rf "$TOPDIR" "$APP_DIR"
+          mkdir -p "$TOPDIR"/{BUILD,RPMS,SOURCES,SPECS,SRPMS} "$APP_DIR"
+          cp -r src bin data "$APP_DIR/"
+          cp CHANGELOG.md "$APP_DIR/CHANGELOG.md"
+          find "$APP_DIR" -type d -name "__pycache__" -prune -exec rm -rf {} +
+          find "$APP_DIR" -type f -name "*.pyc" -delete
+          chmod +x "$APP_DIR/bin/fedora-theme-studio"
+          sed "s/@VERSION@/${VERSION}/g" packaging/fedora-theme-studio.spec > "$TOPDIR/SPECS/fedora-theme-studio.spec"
+          rpmbuild -bb --define "_topdir $TOPDIR" --define "app_dir $APP_DIR" --define "version $VERSION" \
+            "$TOPDIR/SPECS/fedora-theme-studio.spec"
+          RPM_FILE="$(find "$TOPDIR/RPMS" -name 'fedora-theme-studio-*.rpm' | head -n 1)"
+          test -n "$RPM_FILE"
+          cp "$RPM_FILE" "dist/${{ steps.version.outputs.rpm }}"
+          echo "--- RPM construit : dist/${{ steps.version.outputs.rpm }}"
+          rpm -qip "dist/${{ steps.version.outputs.rpm }}"
+          rpm -qp --requires "dist/${{ steps.version.outputs.rpm }}"
+          rpm -qlp "dist/${{ steps.version.outputs.rpm }}"
+
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: "Fedora Theme Studio ${{ steps.version.outputs.version }}"
-          files: dist/${{ steps.version.outputs.asset }}
+          files: |
+            dist/${{ steps.version.outputs.asset }}
+            dist/${{ steps.version.outputs.rpm }}
           generate_release_notes: false
           body_path: CHANGELOG.md

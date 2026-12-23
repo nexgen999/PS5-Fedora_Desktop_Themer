@@ -19,6 +19,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respe
 - **Actions groupées dans « Installés »** : cases à cocher, « Tout sélectionner » et « Supprimer la sélection ». Les éléments détectés sur le système sont envoyés à la corbeille (`gio trash`) avant suppression définitive.
 - **Fedora Silverblue / Kinoite** : détection du système immuable et installation des composants avec `rpm-ostree install --idempotent --allow-inactive`, avec message de redémarrage.
 - **Mises à jour de l'application plus fiables** : cache de vérification (10 minutes, `~/.cache/fedora-theme-studio/update-check.json`), repli sur le flux Atom GitHub quand l'API est limitée, et recherche manuelle qui ignore le cache.
+- **Paquet RPM Fedora** : le workflow de release construit aussi `fedora-theme-studio-<version>.rpm` (paquet sans architecture, dépendances `python3`, `python3-gobject`, `gtk4`, `libadwaita`, `vte291-gtk4`, spécification `packaging/fedora-theme-studio.spec`) et le joint à la release. Installation avec `sudo dnf install <fichier.rpm>` (ou `rpm-ostree install` sur Silverblue / Kinoite).
 
 ### Modifié
 - **Terminal et journal** : journal coloré par niveau (erreurs, succès, avertissements, commandes), filtre texte, copie du journal, limite de 3000 lignes, défilement intelligent. Terminal relancable (« Relancer le shell »), écran effaçable, couleurs sombres, panneau redimensionnable entre journal et terminal.

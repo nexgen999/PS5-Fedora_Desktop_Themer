@@ -92,6 +92,20 @@ cd PS5-Fedora_Desktop_Themer
 Options : `./install.sh --skip-deps` (ne pas installer les paquets Fedora) et
 `./install.sh --uninstall` (retire l'application, conserve les thèmes installés).
 
+### Installation avec le paquet RPM Fedora
+
+Chaque release fournit aussi un paquet RPM sans architecture (`fedora-theme-studio-<version>.rpm`),
+avec les dépendances `python3`, `python3-gobject`, `gtk4`, `libadwaita` et `vte291-gtk4` :
+
+```bash
+sudo dnf install https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-0.3.0.rpm
+```
+
+Le paquet installe l'application dans `/usr/share/fedora-theme-studio`, le lanceur
+`/usr/bin/fedora-theme-studio`, l'entrée de menu, l'icône et les métadonnées AppStream.
+Sur Fedora Silverblue / Kinoite : `rpm-ostree install <fichier.rpm>` puis redémarrez.
+La désinstallation se fait avec `sudo dnf remove fedora-theme-studio`.
+
 ## Composants requis (installés automatiquement)
 
 | Paquet Fedora | Rôle |
@@ -201,14 +215,16 @@ l'application le signale et ne télécharge pas les sources complètes.
 ### Publier une nouvelle version (mainteneur)
 
 Le principe : un tag `vX.Y.Z` poussé déclenche le workflow GitHub Actions « Release »,
-qui construit le zip minimal et crée la release. L'application la trouve ensuite avec
-`check_for_update`.
+qui construit le zip minimal et le paquet RPM `fedora-theme-studio-X.Y.Z.rpm`, puis crée la
+release avec les deux fichiers. L'application la trouve ensuite avec `check_for_update`.
 
 ```bash
 # 1. Préparer la version
 #    - __version__ dans src/fedora_theme_studio/__init__.py
 #    - CHANGELOG.md et data/io.github.nexgen999.FedoraThemeStudio.metainfo.xml
-#    - README / INSTRUCTION si besoin
+#    - README / INSTRUCTION si besoin (dont le nom du RPM dans la commande dnf)
+#    - packaging/fedora-theme-studio.spec est une version modèle : rien à changer
+#      (la version est substituée par le workflow)
 
 # 2. Vérifier, committer et pousser sur main
 python3 -m compileall -q src tests
@@ -228,9 +244,9 @@ curl -s https://api.github.com/repos/nexgen999/PS5-Fedora_Desktop_Themer/release
 PYTHONPATH=src python3 -c "from fedora_theme_studio import updater; print(updater.check_for_update(current='0.3.0', use_cache=False))"
 ```
 
-Résultat attendu : à l'étape 4, `vX.Y.Z` et l'archive `fedora-theme-studio-X.Y.Z.zip` ;
-à l'étape 5, `ReleaseInfo(version='X.Y.Z', tag='vX.Y.Z', ...)` avec l'URL
-`.../releases/download/vX.Y.Z/fedora-theme-studio-X.Y.Z.zip`.
+Résultat attendu : à l'étape 4, `vX.Y.Z` avec les archives `fedora-theme-studio-X.Y.Z.zip` et
+`fedora-theme-studio-X.Y.Z.rpm` ; à l'étape 5, `ReleaseInfo(version='X.Y.Z', tag='vX.Y.Z', ...)`
+avec l'URL `.../releases/download/vX.Y.Z/fedora-theme-studio-X.Y.Z.zip`.
 
 - Le workflow peut aussi être relancé depuis l'onglet **Actions** du dépôt.
 - Sans tag poussé (pas de release), l'application se rabat sur la branche `main` :
@@ -278,7 +294,8 @@ docs/screenshots/              captures d'écran du README (captures réelles 0.
 docs/mockup/                   générateur HTML des maquettes
 tests/                         tests unitaires du backend
 install.sh                     installeur local (~/.local) avec installation auto des dépendances
-.github/workflows/release.yml  construction de l'archive minimale et publication de la release
+packaging/fedora-theme-studio.spec  spécification RPM Fedora (noarch, dépendances GTK 4, Libadwaita, VTE)
+.github/workflows/release.yml  construction de l'archive minimale et du RPM, publication de la release
 ```
 
 ## Licence

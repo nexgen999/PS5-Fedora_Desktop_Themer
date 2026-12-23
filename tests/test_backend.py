@@ -9,8 +9,10 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -351,15 +353,18 @@ class UpdaterTests(unittest.TestCase):
 
         updater.fetch_latest_release = no_release  # type: ignore[assignment]
         updater._fetch_main_version = lambda repo=updater.GITHUB_REPO, timeout=15.0, branch="main": "0.1.1"  # type: ignore[assignment]
+        # Hors ligne : la liste réelle des étiquettes du dépôt ne doit pas influencer le test.
+        offline = urllib.error.URLError("hors ligne")
         try:
-            info = updater.check_for_update(current="0.1.0")
-            self.assertIsNotNone(info)
-            assert info is not None
-            self.assertEqual(info.version, "0.1.1")
-            self.assertEqual(info.tag, "main")
-            self.assertIn("archive/refs/heads/main.zip", info.asset_url)
-            self.assertIsNone(updater.check_for_update(current="0.1.1"))
-            self.assertIsNone(updater.check_for_update(current="1.0.0"))
+            with mock.patch("urllib.request.urlopen", side_effect=offline):
+                info = updater.check_for_update(current="0.1.0")
+                self.assertIsNotNone(info)
+                assert info is not None
+                self.assertEqual(info.version, "0.1.1")
+                self.assertEqual(info.tag, "main")
+                self.assertIn("archive/refs/heads/main.zip", info.asset_url)
+                self.assertIsNone(updater.check_for_update(current="0.1.1"))
+                self.assertIsNone(updater.check_for_update(current="1.0.0"))
         finally:
             updater.fetch_latest_release = original_fetch  # type: ignore[assignment]
             updater._fetch_main_version = original_main  # type: ignore[assignment]

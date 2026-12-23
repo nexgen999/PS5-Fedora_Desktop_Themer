@@ -41,6 +41,18 @@ L'application est copiée dans `~/.local/share/fedora-theme-studio/app`. Le lanc
 Options : `./install.sh --skip-deps` (ne pas installer les paquets Fedora) et
 `./install.sh --uninstall` (retire l'application sans toucher aux thèmes installés).
 
+### Option C — paquet RPM Fedora (release GitHub)
+
+```bash
+sudo dnf install https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-0.3.0.rpm
+```
+
+Le paquet est sans architecture et déclare les dépendances `python3`, `python3-gobject`, `gtk4`,
+`libadwaita` et `vte291-gtk4`. Il installe l'application dans `/usr/share/fedora-theme-studio`,
+le lanceur `/usr/bin/fedora-theme-studio`, l'entrée de menu, l'icône et les métadonnées AppStream.
+Sur Silverblue / Kinoite : `rpm-ostree install <fichier.rpm>` puis redémarrez.
+Désinstallation : `sudo dnf remove fedora-theme-studio`.
+
 ## 3. Parcourir et installer un élément
 
 1. Ouvrez l'onglet **Parcourir**.
@@ -155,8 +167,9 @@ Dans le menu **☰** :
 ## 8. Publier une nouvelle version (mainteneur)
 
 Le principe : pousser le tag `vX.Y.Z` déclenche le workflow GitHub Actions « Release ».
-Ce workflow construit l'archive minimale `fedora-theme-studio-X.Y.Z.zip` et crée la release
-GitHub avec cette pièce jointe. L'application la trouve ensuite avec `check_for_update`.
+Ce workflow construit l'archive minimale `fedora-theme-studio-X.Y.Z.zip` et le paquet RPM
+`fedora-theme-studio-X.Y.Z.rpm` (spécification `packaging/fedora-theme-studio.spec`), puis crée
+la release GitHub avec ces deux pièces jointes. L'application la trouve ensuite avec `check_for_update`.
 
 1. Préparez la version :
    - `__version__` dans `src/fedora_theme_studio/__init__.py` ;
@@ -186,7 +199,8 @@ GitHub avec cette pièce jointe. L'application la trouve ensuite avec `check_for
      | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['tag_name'], [(a['name'], a['size']) for a in d['assets']])"
    ```
 
-   Attendu : `vX.Y.Z ['fedora-theme-studio-X.Y.Z.zip', <taille>]`.
+   Attendu : `vX.Y.Z ['fedora-theme-studio-X.Y.Z.zip', <taille>]` suivi du RPM
+   `fedora-theme-studio-X.Y.Z.rpm` (le script ci-dessus affiche la liste des deux pièces jointes).
 
 5. Vérifiez que l'application voit la mise à jour (remplacez `0.3.0` par la version précédente) :
 
@@ -215,6 +229,8 @@ Remarques :
 - **Aucune mise à jour détectée** : vérifiez que la release GitHub contient bien
   `fedora-theme-studio-<version>.zip` (pas seulement « Source code ») et que le workflow
   « Release » est vert dans l'onglet **Actions**.
+- **Le RPM refuse de s'installer sur Silverblue / Kinoite** : utilisez `rpm-ostree install <fichier.rpm>`
+  au lieu de `dnf`, puis redémarrez.
 - **Limite de l'API gnome-look.org** : patientez quelques minutes (trop de requêtes depuis la même adresse).
 - **Le thème GNOME Shell n'apparaît pas** : activez l'extension *User Themes* dans GNOME.
 - **Extension non détectée** : déconnectez-vous puis reconnectez-vous.
