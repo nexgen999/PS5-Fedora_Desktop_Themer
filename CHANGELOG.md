@@ -3,6 +3,28 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.3.0] - 2026-12-23
+
+### Ajouté
+- **Gestionnaire de téléchargements** : nouvelle page « Téléchargements » avec file d'attente enregistrée, barres de progression visuelles (pourcentage, état coloré), boutons « Tout télécharger », « Installer les téléchargés », « Réessayer » et « Retirer de la file ». Depuis la fiche d'un élément, « Ajouter à la file » permet de préparer plusieurs téléchargements puis de les lancer tous ensemble. Option « Installer automatiquement après téléchargement ».
+- **Archives conservées par catégorie** : chaque archive téléchargée est rangée dans `~/.local/share/fedora-theme-studio/archives/<catégorie>/`. Elle sert à installer sans retélécharger, à réinstaller ou à sauvegarder. La page Téléchargements liste les archives conservées et permet d'ouvrir leur dossier.
+- **Reprise des téléchargements interrompus** : le fichier `.part` est repris avec une requête HTTP `Range` et son empreinte MD5 est vérifiée.
+- **Retour en arrière en un clic** : avant chaque modification (thème, fond d'écran, polices, extension, preset, import, installation locale), l'application crée un point de restauration automatique (5 conservés dans `~/.config/fedora-theme-studio/auto-presets/`). Presets et sauvegardes → « Revenir en arrière (dernier état) ». Option activable dans les Paramètres.
+- **Thème GTK 4 / Libadwaita réel** : appliquer un thème GTK écrit `~/.config/gtk-4.0/gtk.css` (import du thème) et relie `~/.config/gtk-4.0/assets`, pour que les applications GTK 4 / Libadwaita suivent le thème choisi. Retour à Adwaita : les fichiers de l'application sont retirés.
+- **Mises à jour des éléments installés** : bouton « Vérifier les mises à jour » dans la page « Installés » (comparaison avec gnome-look.org et extensions.gnome.org, version ou empreinte MD5), badge et bouton « Mettre à jour » sur chaque ligne concernée.
+- **Installer un fichier local** : bouton « Fichier local… » dans Parcourir, entrée du menu ☰ et des Paramètres. Détecte le type d'archive (thème, Shell, icônes, curseurs, fond d'écran, extension), la copie dans les archives par catégorie puis l'installe.
+- **Compatibilité GNOME Shell** : la fiche d'un thème Shell ou d'une extension indique si l'élément est compatible avec la version de GNOME Shell installée.
+- **Page « État du bureau »** (Configurer) : vérifie le système (dont Silverblue/Kinoite), la version de GNOME Shell, `gsettings`, `gnome-extensions`, l'extension *User Themes*, VTE, le thème GTK 4, les éléments installés, les archives conservées et le dossier de l'application.
+- **Recherche dans « Installés » et « Configurer »** : filtre texte dans la page Installés et dans chaque catégorie de Configurer.
+- **Actions groupées dans « Installés »** : cases à cocher, « Tout sélectionner » et « Supprimer la sélection ». Les éléments détectés sur le système sont envoyés à la corbeille (`gio trash`) avant suppression définitive.
+- **Fedora Silverblue / Kinoite** : détection du système immuable et installation des composants avec `rpm-ostree install --idempotent --allow-inactive`, avec message de redémarrage.
+- **Mises à jour de l'application plus fiables** : cache de vérification (10 minutes, `~/.cache/fedora-theme-studio/update-check.json`), repli sur le flux Atom GitHub quand l'API est limitée, et recherche manuelle qui ignore le cache.
+
+### Modifié
+- **Terminal et journal** : journal coloré par niveau (erreurs, succès, avertissements, commandes), filtre texte, copie du journal, limite de 3000 lignes, défilement intelligent. Terminal relancable (« Relancer le shell »), écran effaçable, couleurs sombres, panneau redimensionnable entre journal et terminal.
+- **Téléchargement direct depuis une fiche** : barre de progression visuelle avec pourcentage et archive conservée par catégorie.
+- **Paramètres** : section « Téléchargements, archives et restauration » (points de restauration automatiques, installation automatique, fichier local).
+
 ## [0.2.1] - 2026-12-22
 
 ### Modifié

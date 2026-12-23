@@ -4,20 +4,23 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import tarfile
 import tempfile
 import threading
 import zipfile
+import zlib
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .api import ApiError, download_file, item_downloads, item_id, item_previews
+from .api import ApiError, download_file, item_downloads, item_id, item_previews, version_newer
 from .config import (
     AppPaths,
+    EGO_BASE,
     IMAGE_EXTENSIONS,
     WALLPAPER_EXTENSIONS,
     detect_kind,
@@ -44,6 +47,9 @@ class InstalledEntry:
     download_name: str = ""
     preview: str = ""
     file_count: int = 0
+    archive: str = ""  # archive conservée dans le dossier de l'application
+    download_md5: str = ""
+    uuid: str = ""  # extensions.gnome.org : identifiant de l'extension
 
     def __post_init__(self) -> None:
         if not self.installed_at:
@@ -89,6 +95,9 @@ class Manifest:
                         download_name=str(value.get("download_name") or ""),
                         preview=str(value.get("preview") or ""),
                         file_count=int(value.get("file_count") or 0),
+                        archive=str(value.get("archive") or ""),
+                        download_md5=str(value.get("download_md5") or ""),
+                        uuid=str(value.get("uuid") or ""),
                     )
                 except (KeyError, TypeError, ValueError):
                     continue
@@ -425,6 +434,7 @@ def install_archive(
     manifest: Manifest,
     progress: Progress | None = None,
     download: dict[str, Any] | None = None,
+    archive_path: Path | None = None,
 ) -> InstalledEntry:
     """Installe une archive déjà téléchargée dans les bons dossiers GNOME."""
     report = progress or (lambda _f, _m: None)
@@ -498,13 +508,16 @@ def install_archive(
             download_name=str(download_info.get("name") or archive.name),
             preview=(item_previews(item) or [""])[0],
             file_count=file_count,
+            archive=str(archive_path) if archive_path else "",
+            download_md5=str(download_info.get("md5") or "").strip().lower(),
+            uuid=str(item.get("_uuid") or ""),
         )
         manifest.add(entry)
         report(1.0, "Installation terminée")
         return entry
     except Exception:
         # En cas d'échec, retire ce qui a déjà été copié pour cet élément.
-        for leftover in locals().get("installed_paths", []):
+        for leftover in locals().get("installed_paths", []):  # noqa: B023 - variable locale
             try:
                 p = Path(leftover)
                 if any(_is_within(p, root) for root in paths.allowed_roots()):
@@ -518,6 +531,76 @@ def install_archive(
         shutil.rmtree(extract_dir, ignore_errors=True)
 
 
+def archive_path_for(paths: AppPaths, kind: str, cid: int | str, filename: str) -> Path:
+    """Chemin de l'archive conservée pour un élément (dossier de l'application, par catégorie)."""
+    clean = sanitize_name(Path(str(filename)).name, f"element-{cid}")
+    return paths.archive_dir(kind) / f"{cid}-{clean}"
+
+
+def archive_is_cached(path: Path, expected_md5: str = "", expected_size_kb: int = 0) -> bool:
+    """Vrai si l'archive existe déjà et correspond (MD5 ou taille)."""
+    try:
+        if not path.is_file() or path.stat().st_size <= 0:
+            return False
+    except OSError:
+        return False
+    if expected_md5:
+        import hashlib
+
+        digest = hashlib.md5()
+        try:
+            with path.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1 << 20), b""):
+                    digest.update(chunk)
+        except OSError:
+            return False
+        return digest.hexdigest().lower() == expected_md5.strip().lower()
+    if expected_size_kb:
+        try:
+            return abs(path.stat().st_size - int(expected_size_kb) * 1024) <= 4096
+        except OSError:
+            return False
+    # Sans empreinte ni taille : fichier non vide considéré comme valide.
+    return True
+
+
+def download_item_archive(
+    item: dict[str, Any],
+    download: dict[str, Any],
+    *,
+    paths: AppPaths,
+    progress: Progress | None = None,
+) -> Path:
+    """Télécharge (ou réutilise) l'archive d'un élément dans le dossier de l'application."""
+    report = progress or (lambda _f, _m: None)
+    cid = item_id(item)
+    if not cid:
+        raise InstallError("Élément invalide (identifiant manquant).")
+    price = str(download.get("price") or "0")
+    if price not in {"0", ""}:
+        raise InstallError("Ce fichier est payant et ne peut pas être téléchargé automatiquement.")
+    kind = detect_kind(item, "gtk")
+    filename = sanitize_name(Path(str(download.get("name") or f"element-{cid}")).name, f"element-{cid}")
+    dest = archive_path_for(paths, kind, cid, filename)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if archive_is_cached(dest, str(download.get("md5") or ""), 0):
+        report(1.0, "Archive déjà téléchargée, réutilisation…")
+        return dest
+    url = str(download.get("url") or "")
+    if not url:
+        raise InstallError("Aucun lien de téléchargement pour ce fichier.")
+    report(0.0, f"Téléchargement de {download['name']}…")
+    download_file(
+        url,
+        dest,
+        progress=report,
+        expected_md5=download.get("md5", ""),
+        expected_size_kb=int(download.get("size_kb") or 0),
+        resume=True,
+    )
+    return dest
+
+
 def install_item(
     item: dict[str, Any],
     *,
@@ -526,19 +609,17 @@ def install_item(
     progress: Progress | None = None,
     download: dict[str, Any] | None = None,
 ) -> InstalledEntry:
-    """Télécharge et installe un élément (fichier choisi ou premier fichier gratuit)."""
+    """Télécharge et installe un élément (fichier choisi ou premier fichier gratuit).
+
+    L'archive est conservée par catégorie dans le dossier de l'application pour être
+    réinstallée ou sauvegardée plus tard sans nouveau téléchargement.
+    """
     report = progress or (lambda _f, _m: None)
     cid = item_id(item)
     if not cid:
         raise InstallError("Élément invalide (identifiant manquant).")
     if download is None:
         download = pick_download(item)
-    price = str(download.get("price") or "0")
-    if price not in {"0", ""}:
-        raise InstallError("Ce fichier est payant et ne peut pas être téléchargé automatiquement.")
-    filename = sanitize_name(Path(download["name"]).name, f"element-{cid}")
-    dest = paths.download_cache / f"{cid}-{filename}"
-    dest.parent.mkdir(parents=True, exist_ok=True)
 
     # Supprime une éventuelle installation précédente du même élément.
     previous = manifest.get(cid)
@@ -549,24 +630,185 @@ def install_item(
     def on_download(fraction: float, message: str) -> None:
         report(0.02 + max(0.0, min(fraction, 1.0)) * 0.48, message)
 
-    try:
-        report(0.0, f"Téléchargement de {download['name']}…")
-        download_file(
-            download["url"],
-            dest,
-            progress=on_download,
-            expected_md5=download.get("md5", ""),
-            expected_size_kb=int(download.get("size_kb") or 0),
-        )
-        entry = install_archive(
-            dest, item, paths=paths, manifest=manifest, progress=lambda f, m: report(0.5 + 0.5 * f, m), download=download
-        )
-    finally:
-        try:
-            dest.unlink(missing_ok=True)
-        except OSError:
-            pass
+    archive = download_item_archive(item, download, paths=paths, progress=on_download)
+    entry = install_archive(
+        archive,
+        item,
+        paths=paths,
+        manifest=manifest,
+        progress=lambda f, m: report(0.5 + 0.5 * f, m),
+        download=download,
+        archive_path=archive,
+    )
+    # Conserve l'archive ; seule la version téléchargée par install_archive est nettoyée.
     return entry
+
+
+def detect_archive_kind(archive: Path) -> str:
+    """Devine la catégorie d'une archive locale d'après son contenu."""
+    with tempfile.TemporaryDirectory(prefix="fts-detect-") as tmp:
+        dest = Path(tmp)
+        extract_archive(archive, dest)
+        checks = (
+            ("extensions", _is_extension_root),
+            ("shell", _is_shell_root),
+            ("gtk", _is_gtk_root),
+            ("cursors", _is_cursor_root),
+            ("icons", _is_icon_root),
+        )
+        for kind, predicate in checks:
+            if predicate(dest) or _find_matching_dirs(dest, predicate):
+                # Un dossier avec index.theme peut être un thème GTK ou un jeu d'icônes.
+                if kind == "cursors" and _has_theme_index(dest) and not (dest / "cursors").is_dir():
+                    continue
+                return kind
+        if _wallpaper_files(dest):
+            return "wallpapers"
+    return ""
+
+
+def install_local_file(
+    archive: Path | str,
+    *,
+    paths: AppPaths,
+    manifest: Manifest,
+    kind: str = "",
+    progress: Progress | None = None,
+    name: str = "",
+) -> InstalledEntry:
+    """Installe une archive locale (.zip, .tar, .tar.zst…) sans téléchargement."""
+    report = progress or (lambda _f, _m: None)
+    source = Path(archive).expanduser()
+    if not source.is_file():
+        raise InstallError(f"Fichier introuvable : {source}")
+    report(0.02, "Analyse de l'archive…")
+    kind = kind or detect_archive_kind(source)
+    if kind not in {"gtk", "shell", "icons", "cursors", "wallpapers", "extensions"}:
+        raise InstallError(
+            "Type d'archive non reconnu. Choisissez la catégorie (thème, icônes, curseurs, fond d'écran ou extension)."
+        )
+    base_name = sanitize_name(name or source.stem, "element-local")
+    try:
+        size = source.stat().st_size
+    except OSError:
+        size = 0
+    cid = 800_000_000 + (zlib.crc32(f"{source.name}:{size}".encode("utf-8")) % 100_000_000)
+    item: dict[str, Any] = {
+        "id": cid,
+        "name": base_name,
+        "typeid": {"gtk": 135, "shell": 134, "icons": 132, "cursors": 107, "wallpapers": 300, "extensions": 156}.get(kind, 135),
+        "xdg_type": kind,
+        "typename": "Fichier local",
+    }
+    # Copie l'archive dans le dossier de l'application (par catégorie).
+    dest = archive_path_for(paths, kind, cid, source.name)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if source.resolve() != dest.resolve():
+            shutil.copy2(source, dest)
+    except OSError as exc:
+        raise InstallError(f"Impossible de copier l'archive : {exc}") from exc
+    download_info = {"name": source.name, "version": "fichier local", "url": "", "price": "0", "md5": ""}
+    return install_archive(
+        dest,
+        item,
+        paths=paths,
+        manifest=manifest,
+        progress=lambda f, m: report(0.1 + 0.9 * f, m),
+        download=download_info,
+        archive_path=dest,
+    )
+
+
+@dataclass
+class ItemUpdate:
+    """Mise à jour disponible pour un élément installé."""
+
+    entry: InstalledEntry
+    item: dict[str, Any]
+    download: dict[str, Any]
+    version: str = ""
+    reason: str = ""
+
+
+def check_item_updates(
+    paths: AppPaths,
+    manifest: Manifest,
+    *,
+    ocs_client: Any = None,
+    ego_client: Any = None,
+) -> list[ItemUpdate]:
+    """Compare les éléments installés avec gnome-look.org et extensions.gnome.org."""
+    if ocs_client is None:
+        from .api import OcsClient
+
+        ocs_client = OcsClient()
+    if ego_client is None:
+        from .api import EgoClient
+
+        ego_client = EgoClient()
+    updates: list[ItemUpdate] = []
+    for entry in manifest.all():
+        if entry.version in {"", "sauvegarde", "fichier local"} and not entry.download_md5:
+            continue
+        try:
+            is_ego = entry.download_name.endswith(".shell-extension.zip") or entry.page_url.startswith(EGO_BASE)
+            if is_ego:
+                uuid = entry.uuid or (Path(entry.paths[0]).name if entry.paths else "")
+                if not uuid:
+                    continue
+                remote = dict(ego_client.content(uuid))
+                # Conserve l'identifiant du manifeste pour remplacer l'installation existante.
+                remote["id"] = entry.id
+                remote["_uuid"] = uuid
+                remote["xdg_type"] = "gnome_shell_extensions"
+                remote["typeid"] = 156
+                downloads = item_downloads(remote)
+                if not downloads:
+                    continue
+                dl = downloads[0]
+                remote_version = str(dl.get("version") or remote.get("version") or "").strip()
+                if remote_version and version_newer(remote_version, entry.version):
+                    updates.append(
+                        ItemUpdate(entry, remote, dl, remote_version, f"version {remote_version} disponible")
+                    )
+                continue
+            if entry.id <= 0:
+                continue
+            remote = ocs_client.content(entry.id)
+            downloads = item_downloads(remote)
+            if not downloads:
+                continue
+            free = [d for d in downloads if str(d.get("price") or "0") in {"0", ""}]
+            if not free:
+                continue
+            dl = next((d for d in free if str(d.get("name") or "") == entry.download_name), None) or free[0]
+            remote_md5 = str(dl.get("md5") or "").strip().lower()
+            remote_version = str(dl.get("version") or remote.get("version") or "").strip()
+            reason = ""
+            if remote_md5 and entry.download_md5 and remote_md5 != entry.download_md5:
+                reason = "fichier mis à jour sur le site"
+            elif remote_version and entry.version and version_newer(remote_version, entry.version):
+                reason = f"version {remote_version} disponible"
+            if reason:
+                updates.append(ItemUpdate(entry, remote, dl, remote_version, reason))
+        except Exception:  # noqa: BLE001 - un élément injoignable ne bloque pas les autres
+            continue
+    return updates
+
+
+def trash_path(path: Path | str) -> bool:
+    """Envoie un fichier ou dossier à la corbeille (gio trash). Retourne False si indisponible."""
+    target = Path(path)
+    exe = shutil.which("gio")
+    if not exe:
+        return False
+    try:
+        result = subprocess.run([exe, "trash", "--", str(target)], capture_output=True, text=True, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and not target.exists()
+
 
 
 def uninstall_entry(

@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from .. import presets, system_config  # noqa: E402
+from .. import diagnostics, presets, system_config  # noqa: E402
 from ..i18n import LANGUAGES, get_language, set_language  # noqa: E402
 from ..i18n import tr  # noqa: E402
 from ..config import KIND_ICONS  # noqa: E402
@@ -131,6 +131,11 @@ class ChoicePane(_BasePane):
         self._updating = False
         self._selected: FoundItem | None = None
 
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_placeholder_text(str(tr("Rechercher dans cette catégorie…")))
+        self.search_entry.connect("search-changed", self._on_search_changed)
+        self.append(self.search_entry)
+
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.listbox.add_css_class("boxed-list")
@@ -186,8 +191,10 @@ class ChoicePane(_BasePane):
                     badge.set_valign(Gtk.Align.CENTER)
                     box.append(badge)
                 row.set_child(box)
+                row.search_text = f"{item.name} {subtitle}".lower()  # type: ignore[attr-defined]
                 self.listbox.append(row)
                 self._rows.append(row)
+            self._apply_search()
             target_row: Gtk.ListBoxRow | None = None
             for row in self._rows:
                 item = row.item  # type: ignore[attr-defined]
@@ -206,10 +213,20 @@ class ChoicePane(_BasePane):
         finally:
             self._updating = False
 
+    def _on_search_changed(self, entry) -> None:
+        self._apply_search(entry.get_text())
+
+    def _apply_search(self, text: str | None = None) -> None:
+        needle = (text if text is not None else self.search_entry.get_text()).strip().lower()
+        for row in self._rows:
+            haystack = getattr(row, "search_text", "")
+            row.set_visible(not needle or needle in haystack)
+
     def select_value(self, value: str) -> bool:
         for row in self._rows:
             item = row.item  # type: ignore[attr-defined]
             if item_value(item) == value or item.name == value or item.path == value:
+                row.set_visible(True)
                 self.listbox.select_row(row)
                 return True
         for row in self._rows:
@@ -239,6 +256,7 @@ class ChoicePane(_BasePane):
         self.page.window.journal.append(f"Application de « {item.name} » ({item.detail})…")
 
         def work():
+            self.page.window.snapshot_auto(f"application de « {item.name} »")
             return system_config.apply_setting(kind, value)
 
         run_async(work, lambda result: self._on_applied(item, result), self._on_error)
@@ -493,6 +511,7 @@ class WallpaperPane(_BasePane):
         self.page.window.journal.append(f"Application du fond d'écran « {item.name} » ({options})…")
 
         def work():
+            self.page.window.snapshot_auto(f"changement de fond d'écran ({item.name})")
             return system_config.apply_wallpaper(item.path, options=options)
 
         run_async(work, lambda result: self._on_applied(item, result), self._on_error)
@@ -590,6 +609,7 @@ class ExtensionsPane(_BasePane):
         self.page.window.journal.append(f"{'Activation' if enabled else 'Désactivation'} de l'extension « {item.name} »…")
 
         def work():
+            self.page.window.snapshot_auto(f"{'activation' if enabled else 'désactivation'} de l'extension {item.name}")
             return system_config.set_extension_enabled(item.uuid, enabled)
 
         def done(result: system_config.CommandResult) -> None:
@@ -753,6 +773,36 @@ class SettingsPane(Gtk.Box):
         fonts_actions.append(self.fonts_status)
         content.append(fonts_actions)
 
+        # 3b. Téléchargements, archives et point de restauration
+        content.append(make_label("Téléchargements, archives et restauration", css=("heading",)))
+        dl_list = Gtk.ListBox()
+        dl_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        dl_list.add_css_class("boxed-list")
+        self.auto_snapshot_row = Adw.SwitchRow()
+        self.auto_snapshot_row.set_title(str(tr("Créer un point de restauration automatique")))
+        self.auto_snapshot_row.set_subtitle(
+            str(tr("Enregistre l'état du bureau avant chaque modification pour pouvoir revenir en arrière en un clic."))
+        )
+        self.auto_snapshot_row.connect("notify::active", self._on_auto_snapshot_changed)
+        dl_list.append(self.auto_snapshot_row)
+        self.auto_install_setting_row = Adw.SwitchRow()
+        self.auto_install_setting_row.set_title(str(tr("Installer automatiquement après téléchargement")))
+        self.auto_install_setting_row.set_subtitle(
+            str(tr("Les éléments de la file sont installés dès que leur téléchargement est terminé."))
+        )
+        self.auto_install_setting_row.connect("notify::active", self._on_auto_install_changed)
+        dl_list.append(self.auto_install_setting_row)
+        local_row = Adw.ActionRow()
+        local_row.set_title(str(tr("Installer un fichier local")))
+        local_row.set_subtitle(str(tr("Installez un thème, des icônes, un curseur, un fond d'écran ou une extension depuis une archive (.zip, .tar, .tar.zst…).")))
+        local_row.set_subtitle_lines(2)
+        local_button = make_button("Choisir un fichier…", "document-open-symbolic", css=("pill",))
+        local_button.set_valign(Gtk.Align.CENTER)
+        local_button.connect("clicked", lambda *_: self.page.window.install_local_file_dialog())
+        local_row.add_suffix(local_button)
+        dl_list.append(local_row)
+        content.append(dl_list)
+
         # 4. Désinstallation
         content.append(make_label(tr("Désinstallation"), css=("heading",)))
         content.append(
@@ -796,8 +846,31 @@ class SettingsPane(Gtk.Box):
             self.minimize_row.set_active(bool(config.titlebar_minimize))
             self.maximize_row.set_active(bool(config.titlebar_maximize))
             self.left_row.set_active(bool(config.titlebar_buttons_left))
+            if hasattr(self, "auto_snapshot_row"):
+                self.auto_snapshot_row.set_active(bool(getattr(config, "auto_snapshot", True)))
+                self.auto_install_setting_row.set_active(bool(getattr(config, "auto_install_downloads", False)))
         finally:
             self._updating = False
+
+    def _on_auto_snapshot_changed(self, row, _pspec) -> None:
+        if self._updating:
+            return
+        self.page.window.config.auto_snapshot = bool(row.get_active())
+        self.page.window.save_config()
+        state = "activés" if row.get_active() else "désactivés"
+        self.page.window.journal.append(f"Points de restauration automatiques : {state}.")
+        self.page.window.toast(f"Points de restauration {state}")
+
+    def _on_auto_install_changed(self, row, _pspec) -> None:
+        if self._updating:
+            return
+        self.page.window.config.auto_install_downloads = bool(row.get_active())
+        self.page.window.save_config()
+        if hasattr(self.page.window, "downloads_page"):
+            self.page.window.downloads_page._sync_options()
+        state = "activée" if row.get_active() else "désactivée"
+        self.page.window.journal.append(f"Installation automatique après téléchargement : {state}.")
+        self.page.window.toast(f"Installation automatique {state}")
 
     def _on_language_changed(self, row, _pspec) -> None:
         if self._updating:
@@ -907,6 +980,7 @@ class SettingsPane(Gtk.Box):
         self.page.window.journal.append("Application des polices d'écriture…")
 
         def work():
+            self.page.window.snapshot_auto("application des polices")
             return system_config.apply_fonts(fonts)
 
         def done(result: system_config.CommandResult) -> None:
@@ -928,6 +1002,7 @@ class SettingsPane(Gtk.Box):
         self.page.window.journal.append("Restauration des polices GNOME par défaut…")
 
         def work():
+            self.page.window.snapshot_auto("réinitialisation des polices")
             return system_config.reset_fonts()
 
         def done(result: system_config.CommandResult) -> None:
@@ -1030,6 +1105,13 @@ class PresetsPane(Gtk.Box):
             "document-save-symbolic",
             self._on_save_current,
         )
+        self.rollback_button = add_action(
+            "Revenir en arrière (dernier état)",
+            "Restaure le dernier point de restauration automatique créé avant une modification (thème, fond d'écran, polices, preset…).",
+            "Annuler",
+            "edit-undo-symbolic",
+            self._on_rollback,
+        )
         self.export_button = add_action(
             "Exporter le preset (.json)",
             "Enregistre la configuration dans un simple fichier JSON, sans les fichiers des thèmes.",
@@ -1055,6 +1137,8 @@ class PresetsPane(Gtk.Box):
 
         self.status_label = make_label("", css=("dim-label", "caption"), wrap=True, selectable=True)
         content.append(self.status_label)
+        self.auto_label = make_label("", css=("dim-label", "caption"), wrap=True)
+        content.append(self.auto_label)
 
         scroller.set_child(content)
         self.append(scroller)
@@ -1096,6 +1180,17 @@ class PresetsPane(Gtk.Box):
             delete_button.connect("clicked", lambda _b, p=preset: self._ask_delete(p))
             row.add_suffix(delete_button)
             self.presets_list.append(row)
+        latest = presets.latest_auto_snapshot(self.page.paths)
+        if latest is not None:
+            created = str(latest.get("created_at") or "")[:19].replace("T", " ")
+            self.auto_label.set_text(
+                f"Dernier point de restauration automatique : {created} "
+                f"(avant {latest.get('reason') or 'modification'})."
+            )
+        else:
+            self.auto_label.set_text(
+                "Aucun point de restauration automatique. Il s'en crée un avant chaque modification si l'option est activée dans les Paramètres."
+            )
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -1135,6 +1230,19 @@ class PresetsPane(Gtk.Box):
             self._finish(str(exc) or "Échec de l'application du preset.", ok=False)
 
         run_async(work, self._apply_worker_done, error)
+
+    def _on_rollback(self) -> None:
+        if self._busy:
+            return
+        latest = presets.latest_auto_snapshot(self.page.paths)
+        if latest is None:
+            self._finish("Aucun point de restauration automatique disponible.", ok=False)
+            return
+        self._set_busy(True)
+        self.status_label.set_text("Retour en arrière vers le dernier état…")
+        self.page.window.rollback_last_change()
+        self._set_busy(False)
+        self.refresh()
 
     # -- enregistrer --------------------------------------------------------
     def _on_save_current(self) -> None:
@@ -1359,6 +1467,112 @@ class PresetsPane(Gtk.Box):
         dialog.present(self.get_root())
 
 
+class DiagnosticsPane(Gtk.Box):
+    """Page « État du bureau » : vérifications GNOME, gsettings, GTK 4, terminal et archives."""
+
+    STATUS_ICONS = {
+        "ok": ("emblem-ok-symbolic", "status-ok"),
+        "warn": ("dialog-warning-symbolic", "status-warn"),
+        "error": ("dialog-error-symbolic", "status-error"),
+    }
+
+    def __init__(self, page: "ConfigPage") -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.page = page
+        self._loading = False
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        content.set_margin_top(18)
+        content.set_margin_bottom(22)
+        content.set_margin_start(20)
+        content.set_margin_end(20)
+        content.add_css_class("config-pane")
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        head.add_css_class("config-header")
+        icon = Gtk.Image.new_from_icon_name("utilities-system-monitor-symbolic")
+        icon.set_pixel_size(24)
+        icon.set_valign(Gtk.Align.CENTER)
+        icon.add_css_class("config-pane-icon")
+        head.append(icon)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        titles.set_hexpand(True)
+        titles.append(make_label("État du bureau", css=("title-2",)))
+        self.summary_label = make_label(
+            "Vérifie GNOME, gsettings, l'extension User Themes, le thème GTK 4, le terminal, les archives conservées et le dossier de l'application.",
+            css=("dim-label", "caption"),
+            wrap=True,
+        )
+        titles.append(self.summary_label)
+        head.append(titles)
+        self.refresh_button = make_button("Actualiser", "view-refresh-symbolic", css=("pill",))
+        self.refresh_button.set_valign(Gtk.Align.CENTER)
+        self.refresh_button.connect("clicked", lambda *_: self.refresh())
+        head.append(self.refresh_button)
+        content.append(head)
+
+        self.list_box = Gtk.ListBox()
+        self.list_box.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.list_box.add_css_class("boxed-list")
+        content.append(self.list_box)
+
+        self.loading_label = make_label("Vérification en cours…", css=("dim-label",), wrap=True)
+        content.append(self.loading_label)
+
+        scroller.set_child(content)
+        self.append(scroller)
+
+    def refresh(self) -> None:
+        if self._loading:
+            return
+        self._loading = True
+        self.refresh_button.set_sensitive(False)
+        self.loading_label.set_visible(True)
+        self.loading_label.set_text("Vérification en cours…")
+        paths = self.page.paths
+
+        def work():
+            return diagnostics.desktop_state(paths)
+
+        def done(state: diagnostics.DesktopState) -> None:
+            self._loading = False
+            self.refresh_button.set_sensitive(True)
+            self.loading_label.set_visible(False)
+            self._render(state)
+
+        def error(exc: Exception) -> None:
+            self._loading = False
+            self.refresh_button.set_sensitive(True)
+            self.loading_label.set_text(f"Diagnostic impossible : {exc}")
+
+        run_async(work, done, error)
+
+    def _render(self, state: diagnostics.DesktopState) -> None:
+        while True:
+            child = self.list_box.get_first_child()
+            if child is None:
+                break
+            self.list_box.remove(child)
+        self.summary_label.set_text(state.summary or "Diagnostic terminé.")
+        for check in state.checks:
+            icon_name, css_class = self.STATUS_ICONS.get(check.status, self.STATUS_ICONS["warn"])
+            row = Adw.ActionRow()
+            row.set_title(check.label)
+            row.set_subtitle(check.detail or "")
+            row.set_subtitle_lines(3)
+            row.set_subtitle_selectable(True)
+            row.add_css_class(f"diagnostic-{check.status}")
+            prefix = Gtk.Image.new_from_icon_name(icon_name)
+            prefix.set_valign(Gtk.Align.CENTER)
+            prefix.add_css_class(css_class)
+            row.add_prefix(prefix)
+            self.list_box.append(row)
+
+
 class _ConfigSidebar(Gtk.Box):
     """Barre latérale gauche avec une entrée par catégorie."""
 
@@ -1458,12 +1672,13 @@ class ConfigPage(Gtk.Box):
     """Page de configuration : barre latérale à gauche, liste et aperçu à droite."""
 
     SECTIONS = (
-        ("gtk", "Thème GTK", "Applique le thème GTK 3 et GTK 4 (Libadwaita) aux applications. Choisissez « Adwaita (par défaut) » pour revenir au thème d'origine.", "applications-graphics-symbolic"),
+        ("gtk", "Thème GTK", "Applique le thème GTK 3 et relie ~/.config/gtk-4.0 pour les applications GTK 4 / Libadwaita. Choisissez « Adwaita (par défaut) » pour revenir au thème d'origine.", "applications-graphics-symbolic"),
         ("shell", "Thème GNOME Shell", "Barre supérieure et aperçu des activités (extension « User Themes »). Choisissez « Défaut (sans thème Shell) » pour revenir au thème d'origine.", "preferences-desktop-theme-symbolic"),
         ("icons", "Icônes", "Jeu d'icônes du bureau et des applications.", "emblem-system-symbolic"),
         ("cursors", "Curseurs de souris", "Curseur X11 utilisé par GNOME.", "input-mouse-symbolic"),
         ("wallpapers", "Fond d'écran", "Fond d'écran du bureau et de l'écran de verrouillage.", "image-x-generic-symbolic"),
         ("extensions", "Extensions GNOME", "Activez ou désactivez les extensions GNOME Shell installées.", "application-x-addon-symbolic"),
+        ("diagnostics", "État du bureau", "Vérifiez GNOME, gsettings, l'extension User Themes, le thème GTK 4, le terminal et les archives conservées.", "utilities-system-monitor-symbolic"),
         ("settings", "Paramètres", "Fiches en pleine page ou popup, boutons de la barre de titre et polices d'écriture GNOME.", "preferences-other-symbolic"),
         ("presets", "Presets et sauvegardes", "Enregistrez, exportez et restaurez votre configuration complète (JSON ou sauvegarde ZIP).", "document-save-symbolic"),
     )
@@ -1478,6 +1693,7 @@ class ConfigPage(Gtk.Box):
         self.extensions_pane: ExtensionsPane | None = None
         self.settings_pane: SettingsPane | None = None
         self.presets_pane: PresetsPane | None = None
+        self.diagnostics_pane: DiagnosticsPane | None = None
         self._pending_items: list[FoundItem] = []
         self._pending_selection: tuple[str, Any] | None = None
         self._current_kind = "gtk"
@@ -1506,6 +1722,9 @@ class ConfigPage(Gtk.Box):
             elif kind == "presets":
                 pane = PresetsPane(self)
                 self.presets_pane = pane
+            elif kind == "diagnostics":
+                pane = DiagnosticsPane(self)
+                self.diagnostics_pane = pane
             else:
                 pane = ChoicePane(self, kind, title, hint, icon_name)
                 self.choice_panes[kind] = pane
@@ -1523,6 +1742,8 @@ class ConfigPage(Gtk.Box):
         self.stack.set_visible_child_name(kind)
         self.sidebar.select_kind(kind)
         self.sidebar.set_folder_kind(kind)
+        if kind == "diagnostics" and self.diagnostics_pane is not None:
+            self.diagnostics_pane.refresh()
 
     def open_current_folder(self) -> None:
         self.window.open_folder(self._current_kind)
@@ -1535,6 +1756,8 @@ class ConfigPage(Gtk.Box):
         self._pending_items = scan_installed(self.paths, self.window.manifest)
         if self.presets_pane is not None:
             self.presets_pane.refresh()
+        if self._current_kind == "diagnostics" and self.diagnostics_pane is not None:
+            self.diagnostics_pane.refresh()
         self.refresh_current()
 
     def refresh_current(self) -> None:

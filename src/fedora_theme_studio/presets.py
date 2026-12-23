@@ -20,6 +20,7 @@ PRESET_FORMAT = "fedora-theme-studio-preset"
 PRESET_VERSION = 1
 PRESET_SUFFIX = ".json"
 BACKUP_SUFFIX = ".zip"
+AUTO_KEEP = 5  # nombre de points de restauration automatiques conservés
 SETTING_KINDS = ("gtk", "shell", "icons", "cursors")
 ALL_KINDS = ("gtk", "shell", "icons", "cursors", "wallpapers", "extensions")
 
@@ -59,6 +60,88 @@ def delete_preset_file(path: str | Path) -> None:
     target = Path(path)
     if target.is_file():
         target.unlink()
+
+
+# -- points de restauration automatiques (annulation en un clic) ----------------
+def auto_presets_dir(paths: AppPaths) -> Path:
+    return paths.config_dir / "auto-presets"
+
+
+def list_auto_snapshots(paths: AppPaths) -> list[dict[str, Any]]:
+    """Points de restauration automatiques, du plus récent au plus ancien."""
+    directory = auto_presets_dir(paths)
+    snapshots: list[dict[str, Any]] = []
+    if not directory.is_dir():
+        return snapshots
+    for path in sorted(directory.glob(f"*{PRESET_SUFFIX}")):
+        try:
+            preset = load_preset_file(path)
+        except PresetError:
+            continue
+        preset["_path"] = str(path)
+        snapshots.append(preset)
+    # Le nom de fichier commence par l'horodatage précis (microsecondes) : ordre fiable.
+    snapshots.sort(key=lambda p: Path(str(p.get("_path") or "")).name, reverse=True)
+    return snapshots
+
+
+def latest_auto_snapshot(paths: AppPaths) -> dict[str, Any] | None:
+    snapshots = list_auto_snapshots(paths)
+    return snapshots[0] if snapshots else None
+
+
+def _rotate_auto(paths: AppPaths, keep: int = AUTO_KEEP) -> None:
+    directory = auto_presets_dir(paths)
+    try:
+        files = sorted(directory.glob(f"*{PRESET_SUFFIX}"), key=lambda p: p.name, reverse=True)
+    except OSError:
+        return
+    for old in files[max(keep, 1):]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def save_auto_snapshot(
+    paths: AppPaths,
+    manifest: Manifest,
+    config: AppConfig,
+    reason: str = "modification",
+    *,
+    include_items: bool = False,
+    keep: int = AUTO_KEEP,
+) -> Path:
+    """Enregistre l'état actuel du bureau avant une modification (pour pouvoir revenir en arrière)."""
+    stamp = datetime.now()
+    label = reason.strip() or "modification"
+    preset = build_preset(paths, manifest, config, f"Avant {label}", include_items=include_items)
+    preset["auto"] = True
+    preset["reason"] = label
+    preset["created_at"] = stamp.astimezone().isoformat(timespec="seconds")
+    directory = auto_presets_dir(paths)
+    directory.mkdir(parents=True, exist_ok=True)
+    filename = f"{stamp.strftime('%Y%m%d-%H%M%S-%f')}-{_slug(label, 'auto')}{PRESET_SUFFIX}"
+    target = directory / filename
+    write_preset_file(preset, target)
+    _rotate_auto(paths, keep)
+    return target
+
+
+def restore_auto_snapshot(
+    paths: AppPaths,
+    manifest: Manifest,
+    config: AppConfig,
+    path: str | Path | None = None,
+) -> system_config.CommandResult:
+    """Restaure un point de restauration automatique (le plus récent par défaut)."""
+    if path is None:
+        snapshot = latest_auto_snapshot(paths)
+        if snapshot is None:
+            raise PresetError("Aucun point de restauration automatique.")
+    else:
+        snapshot = load_preset_file(path)
+    return apply_preset(snapshot, paths, manifest, config, snapshot=False)
 
 
 # -- construction / lecture -----------------------------------------------------
@@ -258,6 +341,11 @@ def import_backup_zip(
     copied = 0
     restored: list[str] = []
     try:
+        # Point de restauration avant d'écraser des fichiers installés.
+        try:
+            save_auto_snapshot(paths, manifest, config, "import d'une sauvegarde", include_items=False)
+        except Exception:  # noqa: BLE001 - le point de restauration est facultatif
+            pass
         for info in preset.get("items") or []:
             kind = str(info.get("kind") or "")
             folder = str(info.get("folder") or "")
@@ -294,7 +382,7 @@ def import_backup_zip(
                 )
             )
         _resolve_backup_wallpaper(preset, paths)
-        result = apply_preset(preset, paths, manifest, config)
+        result = apply_preset(preset, paths, manifest, config, snapshot=False)
         return preset, copied
     finally:
         shutil.rmtree(temp_root, ignore_errors=True)
@@ -311,8 +399,21 @@ def _resolve_backup_wallpaper(preset: dict[str, Any], paths: AppPaths) -> None:
 
 
 # -- application d'un preset ----------------------------------------------------
-def apply_preset(preset: dict[str, Any], paths: AppPaths, manifest: Manifest, config: AppConfig) -> system_config.CommandResult:
+def apply_preset(
+    preset: dict[str, Any],
+    paths: AppPaths,
+    manifest: Manifest,
+    config: AppConfig,
+    *,
+    snapshot: bool = True,
+) -> system_config.CommandResult:
     validate_preset(preset)
+    if snapshot:
+        # Point de restauration automatique avant d'appliquer un preset.
+        try:
+            save_auto_snapshot(paths, manifest, config, f"preset « {preset.get('name') or 'sans nom'} »", include_items=False)
+        except Exception:  # noqa: BLE001 - facultatif
+            pass
     settings = preset.get("settings") or {}
     messages: list[str] = []
     errors: list[str] = []

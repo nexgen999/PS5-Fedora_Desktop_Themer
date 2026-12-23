@@ -286,3 +286,84 @@
 .category-chip:checked:hover {
   background-color: shade(@accent_bg_color, 1.08);
 }
+
+/* Téléchargements */
+.downloads-list row {
+  padding: 4px 2px;
+}
+
+text.dl-done {
+  color: @success_color;
+}
+
+text.dl-error {
+  color: @error_color;
+}
+
+progressbar.dl-done progress {
+  background-color: @success_color;
+}
+
+progressbar.dl-error progress {
+  background-color: @error_color;
+}
+
+.download-progress progress {
+  min-height: 8px;
+  border-radius: 999px;
+}
+
+/* Compatibilité GNOME Shell */
+.compat-ok {
+  color: @success_color;
+  font-weight: 600;
+}
+
+.compat-warning {
+  color: @warning_color;
+  font-weight: 600;
+  background-color: alpha(@warning_color, 0.12);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+/* Terminal et journal */
+.terminal-page {
+  background-color: @window_bg_color;
+}
+
+.terminal-header {
+  border-top: 1px solid alpha(currentColor, 0.10);
+  padding-top: 4px;
+}
+
+.terminal-frame {
+  border-radius: 10px;
+  margin: 0 10px 10px 10px;
+  background-color: #15171c;
+  border: 1px solid alpha(currentColor, 0.14);
+}
+
+.terminal-widget,
+.terminal-widget text {
+  background-color: #15171c;
+  color: #e6e6e6;
+}
+
+/* Installés : barre d'actions groupées */
+.installed-toolbar {
+  padding: 2px 2px 6px 2px;
+}
+
+/* Diagnostic État du bureau */
+.status-ok {
+  color: @success_color;
+}
+
+.status-warn {
+  color: @warning_color;
+}
+
+.status-error {
+  color: @error_color;
+}

@@ -226,7 +226,7 @@ def header(active):
             f'<div class="seg {"active" if key == active else ""}"><span>{ico}</span>{label}</div>'
             for ico, label, key in SEGS
         )
-        + '</div><div class="version">v0.2.1</div></div>'
+        + '</div><div class="version">v0.3.0</div></div>'
     )
 
 
@@ -454,11 +454,11 @@ settings_html = page(
 about_html = page(
     "À propos",
     '''<div class="page-head"><div class="back">‹ Retour</div>
-      <div class="page-title"><div class="pt">À propos</div><div class="ps">Fedora Theme Studio 0.2.1</div></div><div style="width:74px"></div></div>
+      <div class="page-title"><div class="pt">À propos</div><div class="ps">Fedora Theme Studio 0.3.0</div></div><div style="width:74px"></div></div>
     <div class="about">
       <img src="app-icon.png" alt="Icône Fedora Theme Studio">
       <div class="at">Fedora Theme Studio</div>
-      <div class="av">Version 0.2.1</div>
+      <div class="av">Version 0.3.0</div>
       <div class="ad">Téléchargez et installez des thèmes GTK, GNOME Shell, des icônes, des curseurs, des fonds d'écran et des extensions depuis gnome-look.org et extensions.gnome.org, avec aperçus, terminal intégré, barres de progression et mises à jour automatiques.</div>
       <div class="links"><span>Dépôt GitHub</span><span>Signaler un problème</span></div>
       <div class="credits">Développé par nexgen999 · Licence MIT · Interface GTK 4 et Libadwaita pour Fedora 45 sous GNOME.</div>
@@ -472,13 +472,13 @@ terminal_html = page(
     f'''<div class="content">
   <div class="tbar"><div class="t">Terminal intégré</div><div class="hint">Shell de l'utilisateur dans votre dossier personnel. Le journal des opérations s'affiche au-dessus.</div><div class="clr">Effacer le journal</div></div>
   <div class="journal">
-    <div>[12:41:02] Fedora Theme Studio 0.2.1 démarré.</div>
+    <div>[12:41:02] Fedora Theme Studio 0.3.0 démarré.</div>
     <div>[12:41:02] Dossier d'installation : /home/user/.local/share</div>
     <div>[12:41:05] Installation de « WhiteSur Gtk Theme » (Thème GTK)…</div>
     <div>[12:41:07] Téléchargement… 18,4 Mo</div>
     <div class="ok">[12:41:09] « WhiteSur Gtk Theme » installé (352 fichiers) : /home/user/.local/share/themes/WhiteSur-Dark</div>
     <div>[12:41:12] Recherche de mises à jour sur GitHub (nexgen999/PS5-Fedora_Desktop_Themer)…</div>
-    <div>[12:41:14] Aucune mise à jour disponible (version 0.2.1).</div>
+    <div>[12:41:14] Aucune mise à jour disponible (version 0.3.0).</div>
     <div>[12:41:18] Preset « Bureau sombre WhiteSur » enregistré.</div>
     <div class="err">[12:41:20] ERREUR : Trop de requêtes envoyées à gnome-look.org. Réessayez dans quelques minutes.</div>
   </div>

@@ -119,6 +119,10 @@ class BrowsePage(Gtk.Box):
         self.refresh_button.set_tooltip_text(tr("Actualiser"))
         self.refresh_button.connect("clicked", lambda *_: self.reload())
         controls.append(self.refresh_button)
+        self.local_button = make_button("Fichier local…", "document-open-symbolic", css=("pill",))
+        self.local_button.set_tooltip_text(tr("Installer un thème ou une extension depuis une archive téléchargée sur votre ordinateur"))
+        self.local_button.connect("clicked", lambda *_: self.window.install_local_file_dialog())
+        controls.append(self.local_button)
         self.append(controls)
 
         # Zone de résultats

@@ -33,6 +33,7 @@ class StudioApplication(Adw.Application):
             "settings": lambda *_: self._window_call(lambda w: w.open_settings()),
             "changelog": lambda *_: self._window_call(lambda w: w.open_changelog()),
             "about": lambda *_: self._window_call(lambda w: w.open_about()),
+            "install-local": lambda *_: self._window_call(lambda w: w.install_local_file_dialog()),
             "uninstall": lambda *_: self._window_call(lambda w: w.confirm_uninstall_application()),
             "quit": lambda *_: self.quit(),
         }

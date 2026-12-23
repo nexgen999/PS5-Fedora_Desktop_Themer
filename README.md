@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nexgen999/PS5-Fedora_Desktop_Themer"><img alt="version" src="https://img.shields.io/badge/version-0.2.1-3584e4?style=flat-square"></a>
+  <a href="https://github.com/nexgen999/PS5-Fedora_Desktop_Themer"><img alt="version" src="https://img.shields.io/badge/version-0.3.0-3584e4?style=flat-square"></a>
   <a href="https://fedoraproject.org/"><img alt="Fedora 45" src="https://img.shields.io/badge/Fedora-45-3c6eb4?style=flat-square"></a>
   <a href="https://www.gtk.org/"><img alt="GTK4 Libadwaita" src="https://img.shields.io/badge/GTK4-Libadwaita-3584e4?style=flat-square"></a>
   <a href="https://www.python.org/"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square&logo=python&logoColor=white"></a>
@@ -29,8 +29,9 @@
 - **Parcourir** gnome-look.org et extensions.gnome.org : catégories, recherche, tri et pagination, avec les vignettes réelles des thèmes.
 - **Installer** en un clic : l'application place chaque élément dans le bon dossier GNOME, affiche la progression et choisit le fichier à télécharger quand plusieurs archives sont proposées.
 - **Configurer** directement le thème GTK, le thème GNOME Shell, les icônes, les curseurs, le fond d'écran (fonds locaux, images personnelles et fonds système) et les extensions GNOME.
-- **Sauvegarder** la configuration complète dans un preset JSON ou une archive ZIP, puis la restaurer plus tard.
-- **Suivre** les opérations dans le terminal intégré et le journal, mettre à jour l'application automatiquement depuis GitHub et la désinstaller proprement depuis ses options.
+- **Télécharger plusieurs fichiers** dans une file d'attente avec barres de progression, archives conservées par catégorie et installation automatique en option.
+- **Sauvegarder** la configuration complète dans un preset JSON ou une archive ZIP, puis la restaurer plus tard. Un point de restauration automatique permet de revenir en arrière en un clic.
+- **Suivre** les opérations dans le terminal intégré et le journal coloré, mettre à jour l'application ou les éléments installés, diagnostiquer l'état du bureau et désinstaller proprement depuis ses options.
 
 ## Aperçu de l'application
 
@@ -65,7 +66,7 @@ Le script :
 1. vérifie les composants Fedora nécessaires et **les installe automatiquement** avec
    `sudo dnf install -y python3-gobject gtk4 libadwaita vte291-gtk4` (mot de passe demandé via
    `pkexec` en session graphique, sinon `sudo`) ;
-2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.2.1.zip`,
+2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.3.0.zip`,
    code + données, sans documentation ni dépôt complet), ou clone le dépôt en dernier recours ;
 3. installe l'application dans `~/.local/share/fedora-theme-studio/app`, le lanceur
    `~/.local/bin/fedora-theme-studio`, l'entrée de menu, l'icône de l'application et le fichier AppStream.
@@ -110,18 +111,25 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
 - **Plusieurs fichiers par élément** : quand un thème propose plusieurs archives, une liste déroulante permet de choisir le fichier à installer.
 - **Aperçus visuels** : vignettes dans la grille et galerie d'aperçus dans la fiche.
 - **Installation automatique** : chaque type va dans le bon dossier GNOME (voir tableau plus bas).
-- **Barre de progression** : téléchargement, extraction et copie sont suivis en direct.
+- **Barre de progression** : téléchargement, extraction et copie sont suivis en direct (pourcentage et état coloré).
+- **File de téléchargement** : « Ajouter à la file » depuis une fiche, puis page « Téléchargements » pour tout télécharger, suivre chaque barre de progression, réessayer ou installer depuis l'archive conservée. Option « Installer automatiquement après téléchargement ».
+- **Archives conservées par catégorie** : chaque archive est rangée dans `~/.local/share/fedora-theme-studio/archives/<catégorie>/` pour réinstaller ou sauvegarder sans retélécharger. Les téléchargements interrompus reprennent là où ils s'étaient arrêtés (HTTP Range + MD5).
+- **Installer un fichier local** : bouton « Fichier local… » (Parcourir), menu ☰ ou Paramètres pour installer une archive `.zip`, `.tar*` ou `.tar.zst` déjà sur l'ordinateur ; le type est détecté automatiquement.
+- **Mises à jour des éléments installés** : « Vérifier les mises à jour » dans la page Installés (gnome-look.org et extensions.gnome.org), puis « Mettre à jour » sur chaque ligne concernée.
+- **Compatibilité GNOME Shell** : la fiche d'un thème Shell ou d'une extension indique si l'élément est compatible avec la version de GNOME Shell installée.
 
 ### Installés et configuration du bureau
 
 - **Page « Installés »** : scanne `~/.local/share/themes` (et `~/.themes`), `~/.local/share/icons` (et `~/.icons`), `~/.local/share/backgrounds` et `~/.local/share/gnome-shell/extensions` pour afficher les éléments installés par l'application et ceux déjà présents, marqués « Détecté sur le système ». Filtres par catégorie, bouton « Configurer » et bouton « Ouvrir le dossier ».
 - **Page « Configurer »** avec barre latérale :
-  - **Thème GTK** : applique le thème GTK 3 et GTK 4 ; « Adwaita (par défaut) » revient au thème d'origine et règle le mode sombre/clair.
+  - **Thème GTK** : applique le thème GTK 3 et relie `~/.config/gtk-4.0/gtk.css` (+ `assets`) pour les applications GTK 4 / Libadwaita ; « Adwaita (par défaut) » revient au thème d'origine et retire ces fichiers.
   - **Thème GNOME Shell** : active l'extension *User Themes* et applique le thème ; « Défaut (sans thème Shell) » revient au thème d'origine.
   - **Icônes** et **Curseurs de souris** : appliqués avec `gsettings`.
   - **Fond d'écran** : trois sources (**Mes fonds**, **Mes images**, **Système**), vignettes, aperçu et six modes d'adaptation à l'écran (Zoom, Mise à l'échelle, Étiré, Centré, Étendu sur les écrans, Mosaïque).
   - **Extensions GNOME** : activation et désactivation par interrupteur.
-- **Désinstallation / suppression** : depuis la fiche d'un élément ou depuis la page « Installés » (éléments installés par l'application ou détectés sur le système).
+- **Désinstallation / suppression** : depuis la fiche d'un élément ou depuis la page « Installés » (éléments installés par l'application ou détectés sur le système). Recherche texte, cases à cocher, « Tout sélectionner » et « Supprimer la sélection » ; les éléments détectés sur le système sont envoyés à la corbeille.
+- **Recherche dans Configurer** : champ de filtre dans chaque catégorie (thèmes GTK et Shell, icônes, curseurs).
+- **Page « État du bureau »** : vérifie le système (dont Silverblue/Kinoite), GNOME Shell, `gsettings`, `gnome-extensions`, l'extension *User Themes*, VTE, le thème GTK 4, les éléments installés et les archives conservées.
 
 ### Presets et sauvegardes
 
@@ -129,6 +137,7 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
 - **Exporter en JSON** : un simple fichier JSON, sans les fichiers des thèmes.
 - **Sauvegarde complète en ZIP** : archive avec le preset et tous les fichiers installés (thèmes, icônes, curseurs, fonds d'écran, extensions).
 - **Importer un fichier `.json` ou `.zip`** : applique un preset exporté ou restaure une sauvegarde complète en recopiant les fichiers manquants.
+- **Revenir en arrière (dernier état)** : un point de restauration automatique est créé avant chaque modification (thème, fond d'écran, polices, extension, preset, import, fichier local). Les 5 derniers sont conservés dans `~/.config/fedora-theme-studio/auto-presets/` et l'option se règle dans les Paramètres.
 
 ### Application
 
@@ -138,7 +147,9 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
   - affichage des boutons Réduire et Maximiser, position gauche ou droite des boutons de la barre de titre ;
   - choix de la famille et de la taille des polices GNOME (interface, documents, chasse fixe, barres de titre), avec « Appliquer les polices » et « Polices par défaut ».
 - **Désinstallation propre** : bouton « Désinstaller… » dans les Paramètres et entrée « Désinstaller l'application… » dans le menu ☰. Après confirmation, l'application retire son dossier, son lanceur, son icône, ses métadonnées, son cache et, en option, ses presets et réglages. Les thèmes et réglages GNOME installés sont conservés.
-- **Terminal intégré** : VTE (shell de l'utilisateur) et journal des opérations de l'application.
+- **Terminal et journal** : terminal VTE (ou secours PTY) relançable et effaçable, couleurs sombres, panneau redimensionnable ; journal coloré par niveau (erreurs, succès, avertissements, commandes), filtre texte, copie dans le presse-papiers et limite de 3000 lignes.
+- **Paramètres** : section « Téléchargements, archives et restauration » (points de restauration automatiques, installation automatique après téléchargement, installation d'un fichier local).
+- **Systèmes immuables** : détection de Fedora Silverblue / Kinoite ; les composants sont installés avec `rpm-ostree install --idempotent --allow-inactive`, puis un redémarrage est demandé.
 - **Journal des modifications et À propos** : consultables dans la fenêtre principale avec un bouton Retour, depuis le menu.
 - **Mises à jour automatiques** : l'application interroge GitHub Releases au démarrage et toutes les 6 heures, télécharge uniquement l'archive minimale, remplace sa copie installée puis redémarre. Le menu permet aussi de lancer une recherche manuelle (Ctrl+U) ou de désactiver les mises à jour et le redémarrage automatiques.
 
@@ -154,8 +165,10 @@ lance `dnf install -y` (via `pkexec` ou `sudo`) puis redémarre automatiquement.
 | Extensions GNOME Shell | `~/.local/share/gnome-shell/extensions/<uuid>/` |
 
 Les chemins exacts installés sont enregistrés dans `~/.config/fedora-theme-studio/installed.json`,
-ce qui permet une désinstallation propre et sûre. Les aperçus, archives temporaires et sauvegardes
-sont mis en cache dans `~/.cache/fedora-theme-studio/`.
+ce qui permet une désinstallation propre et sûre. Les archives téléchargées sont conservées par catégorie
+dans `~/.local/share/fedora-theme-studio/archives/<catégorie>/`. Les aperçus, archives temporaires,
+la file de téléchargement (`queue.json`) et le cache de mise à jour (`update-check.json`) sont dans
+`~/.config/fedora-theme-studio/` et `~/.cache/fedora-theme-studio/`.
 
 Après l'installation d'un thème GNOME Shell, activez-le avec l'extension *User Themes* de GNOME.
 Après l'installation d'une extension, déconnectez-vous puis reconnectez-vous si GNOME ne la détecte pas.
@@ -164,6 +177,8 @@ Après l'installation d'une extension, déconnectez-vous puis reconnectez-vous s
 
 1. Au démarrage (et toutes les 6 heures), l'application interroge
    `https://api.github.com/repos/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest`.
+   Le résultat est mis en cache 10 minutes ; en cas de limite de l'API GitHub, l'application
+   lit le flux Atom des releases. La recherche manuelle (Ctrl+U) ignore le cache.
 2. Si la version de la release est plus récente que la version locale, elle télécharge **uniquement**
    l'archive `fedora-theme-studio-<version>.zip` publiée en pièce jointe de la release.
    Cette archive contient seulement `src/`, `bin/`, `data/` et `CHANGELOG.md` — pas la documentation,
@@ -184,8 +199,8 @@ Pour publier une version :
 ```bash
 # 1. Mettre à jour src/fedora_theme_studio/__init__.py (__version__) et CHANGELOG.md
 # 2. Commit, puis tag et push :
-git tag v0.2.1
-git push origin v0.2.1
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 Le workflow `.github/workflows/release.yml` construit l'archive minimale et crée la release GitHub.

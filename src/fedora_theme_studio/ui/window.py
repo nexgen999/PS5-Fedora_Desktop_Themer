@@ -12,16 +12,18 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gio, Gtk  # noqa: E402
 
-from .. import __app_name__, __version__, updater  # noqa: E402
+from .. import __app_name__, __version__, api, installer, presets, updater  # noqa: E402
 from ..api import EgoClient, OcsClient  # noqa: E402
 from ..i18n import tr  # noqa: E402
 from ..config import AppConfig, AppPaths, GITHUB_REPO  # noqa: E402
 from ..i18n import set_language  # noqa: E402
 from ..installer import Manifest  # noqa: E402
+from ..downloads import DownloadManager  # noqa: E402
 from ..terminal import JournalView, TerminalWidget  # noqa: E402
 from .browse import BrowsePage  # noqa: E402
 from .config_page import ConfigPage  # noqa: E402
 from .dialogs import ItemDialog, ItemView, build_about_content, build_changelog_content  # noqa: E402
+from .downloads import DownloadsPage  # noqa: E402
 from .installed import InstalledPage  # noqa: E402
 from .widgets import make_button, make_label, run_async, set_button_label  # noqa: E402
 
@@ -39,6 +41,13 @@ class StudioWindow(Adw.ApplicationWindow):
         self.manifest = Manifest(self.paths.manifest_file)
         self.config = AppConfig.load(self.paths)
         set_language(self.config.language)
+        self.download_manager = DownloadManager(
+            self.paths,
+            self.config,
+            manifest=self.manifest,
+            ocs_client=self.client,
+            ego_client=self.ego_client,
+        )
 
         self.set_default_size(1180, 800)
         self.set_size_request(720, 520)
@@ -49,6 +58,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self._restart_root: Path | None = None
         self._update_error = ""
         self._auto_check_done = False
+        self._gnome_version: str | None = None
 
         self._load_css()
         self.apply_decoration_layout()
@@ -57,6 +67,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self.browse_page = BrowsePage(self)
         self.installed_page = InstalledPage(self)
         self.config_page = ConfigPage(self)
+        self.downloads_page = DownloadsPage(self)
         self.terminal_page, self.journal, self.terminal = self._build_terminal_page()
 
         self.view_stack = Adw.ViewStack()
@@ -65,6 +76,7 @@ class StudioWindow(Adw.ApplicationWindow):
         self.view_stack.add_titled_with_icon(self.browse_page, "browse", str(tr("Parcourir")), "system-search-symbolic")
         self.view_stack.add_titled_with_icon(self.installed_page, "installed", str(tr("Installés")), "folder-download-symbolic")
         self.view_stack.add_titled_with_icon(self.config_page, "config", str(tr("Configurer")), "emblem-system-symbolic")
+        self.view_stack.add_titled_with_icon(self.downloads_page, "downloads", str(tr("Téléchargements")), "folder-download-symbolic")
         self.view_stack.add_titled_with_icon(self.terminal_page, "terminal", str(tr("Terminal")), "utilities-terminal-symbolic")
         self.view_stack.connect("notify::visible-child-name", self._on_view_changed)
 
@@ -135,6 +147,15 @@ class StudioWindow(Adw.ApplicationWindow):
     def client_for_item(self, item: dict[str, Any]) -> Any:
         return self.ego_client if item.get("_source") == "ego" else self.client
 
+    def gnome_shell_version(self) -> str:
+        """Version majeure de GNOME Shell (chaîne vide si inconnue)."""
+        if self._gnome_version is None:
+            try:
+                self._gnome_version = api.detect_gnome_shell_version()
+            except Exception:  # noqa: BLE001 - version facultative
+                self._gnome_version = ""
+        return self._gnome_version
+
     def _load_css(self) -> None:
         css_path = Path(__file__).resolve().parent.parent / "style.css"
         if not css_path.is_file():
@@ -158,6 +179,7 @@ class StudioWindow(Adw.ApplicationWindow):
         section1.append(str(tr("Redémarrer automatiquement")), "app.auto-restart")
         menu.append_section(None, section1)
         section2 = Gio.Menu()
+        section2.append(str(tr("Installer un fichier local…")), "app.install-local")
         section2.append(str(tr("Paramètres")), "app.settings")
         section2.append(str(tr("Journal des modifications")), "app.changelog")
         section2.append(str(tr("À propos")), "app.about")
@@ -224,33 +246,101 @@ class StudioWindow(Adw.ApplicationWindow):
 
     def _build_terminal_page(self) -> tuple[Gtk.Box, JournalView, TerminalWidget]:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.add_css_class("terminal-page")
+
+        # En-tête du journal des opérations
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        bar.set_margin_top(8)
-        bar.set_margin_bottom(8)
+        bar.set_margin_top(10)
+        bar.set_margin_bottom(6)
         bar.set_margin_start(12)
         bar.set_margin_end(12)
-        title = make_label("Terminal intégré", css=("heading",))
+        title = make_label("Journal des opérations", css=("heading",))
         bar.append(title)
-        hint = make_label(
-            "Shell de l'utilisateur dans votre dossier personnel. Le journal des opérations s'affiche au-dessus.",
-            css=("dim-label", "caption"),
-            ellipsize="end",
-        )
-        hint.set_hexpand(True)
-        hint.set_valign(Gtk.Align.CENTER)
-        bar.append(hint)
-        clear_button = make_button("Effacer le journal", "edit-clear-symbolic", css=("flat",))
+        self.journal_filter = Gtk.SearchEntry()
+        self.journal_filter.set_placeholder_text(str(tr("Filtrer le journal…")))
+        self.journal_filter.set_hexpand(True)
+        self.journal_filter.set_tooltip_text(str(tr("Afficher seulement les lignes qui contiennent ce texte")))
+        bar.append(self.journal_filter)
+        copy_button = make_button("Copier", "edit-copy-symbolic", css=("flat",))
+        copy_button.set_tooltip_text(str(tr("Copier tout le journal dans le presse-papiers")))
+        bar.append(copy_button)
+        clear_button = make_button("Effacer", "edit-clear-symbolic", css=("flat",))
+        clear_button.set_tooltip_text(str(tr("Effacer le journal")))
         bar.append(clear_button)
         box.append(bar)
 
         journal = JournalView()
+        journal.set_vexpand(False)
+        journal.set_min_content_height(150)
+        journal.set_max_content_height(-1)
+        self.journal_filter.connect("search-changed", lambda entry: journal.set_filter(entry.get_text()))
+
+        def on_copy(*_args) -> None:
+            if journal.copy_all():
+                self.toast("Journal copié dans le presse-papiers")
+            else:
+                self.toast("Copie impossible")
+
+        copy_button.connect("clicked", on_copy)
         clear_button.connect("clicked", lambda *_: journal.clear())
-        box.append(journal)
-        separator = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        box.append(separator)
+
+        # En-tête du terminal
+        tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        tbar.add_css_class("terminal-header")
+        tbar.set_margin_top(8)
+        tbar.set_margin_bottom(8)
+        tbar.set_margin_start(12)
+        tbar.set_margin_end(12)
+        tlabel = make_label("Terminal intégré", css=("heading",))
+        tbar.append(tlabel)
+        self.terminal_hint = make_label("", css=("dim-label", "caption"), ellipsize="end")
+        self.terminal_hint.set_hexpand(True)
+        self.terminal_hint.set_valign(Gtk.Align.CENTER)
+        tbar.append(self.terminal_hint)
+        clear_terminal_button = make_button("Effacer", "edit-clear-symbolic", css=("flat",))
+        clear_terminal_button.set_tooltip_text(str(tr("Effacer l'écran du terminal")))
+        tbar.append(clear_terminal_button)
+        restart_button = make_button("Relancer le shell", "view-refresh-symbolic", css=("flat",))
+        restart_button.set_tooltip_text(str(tr("Fermer et relancer le shell dans ce terminal")))
+        tbar.append(restart_button)
+        box.append(tbar)
+
         terminal = TerminalWidget()
-        box.append(terminal)
+        clear_terminal_button.connect("clicked", lambda *_: terminal.clear())
+        restart_button.connect("clicked", lambda *_: self.restart_terminal())
+        self.terminal_hint.set_text(
+            f"Shell : {terminal.shell_name} · "
+            + ("VTE (couleurs et sélection complètes)" if terminal.using_vte else "terminal de secours PTY (installez vte291-gtk4 pour VTE)")
+        )
+
+        paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        paned.set_vexpand(True)
+        paned.set_hexpand(True)
+        paned.set_wide_handle(True)
+        paned.set_start_child(journal)
+        paned.set_end_child(terminal)
+        paned.set_resize_start_child(False)
+        paned.set_resize_end_child(True)
+        paned.set_shrink_start_child(False)
+        paned.set_shrink_end_child(False)
+        paned.set_position(230)
+        box.append(paned)
         return box, journal, terminal
+
+    def restart_terminal(self) -> None:
+        """Relance le shell du terminal intégré."""
+        try:
+            self.terminal.restart()
+            self.journal.append(f"Terminal relancé ({self.terminal.shell_name}).")
+        except Exception as exc:  # noqa: BLE001 - message à l'utilisateur
+            self.toast(str(exc) or "Relance du terminal impossible.")
+
+    def append_command(self, command: str) -> None:
+        """Ajoute une ligne de commande (préfixée « $ ») au journal."""
+        if hasattr(self.journal, "append_command"):
+            self.journal.append_command(command)
+        else:  # pragma: no cover - ancien JournalView
+            self.journal.append(f"$ {command}")
 
     # -- interactions -------------------------------------------------------
     def _on_view_changed(self, *_args) -> None:
@@ -259,6 +349,8 @@ class StudioWindow(Adw.ApplicationWindow):
             self.installed_page.refresh()
         elif name == "config":
             self.config_page.refresh()
+        elif name == "downloads":
+            self.downloads_page.refresh()
         elif name == "terminal":
             self.terminal.grab_focus_terminal()
 
@@ -285,6 +377,110 @@ class StudioWindow(Adw.ApplicationWindow):
         except Exception as exc:  # noqa: BLE001 - message à l'utilisateur
             self.toast(str(exc) or "Redémarrage impossible.")
         return False
+
+    # -- points de restauration automatiques --------------------------------
+    def snapshot_auto(self, reason: str, *, include_items: bool = False) -> str:
+        """Crée un point de restauration automatique (synchrone, utilisable dans un thread)."""
+        if not self.config.auto_snapshot:
+            return ""
+        try:
+            path = presets.save_auto_snapshot(self.paths, self.manifest, self.config, reason, include_items=include_items)
+            GLib.idle_add(self.journal.append, f"Point de restauration créé avant : {reason}.")
+            return str(path)
+        except Exception as exc:  # noqa: BLE001 - facultatif
+            GLib.idle_add(self.journal.append, f"Point de restauration impossible : {exc}")
+            return ""
+
+    def say(self, message: str) -> None:
+        """Ajoute une ligne au journal depuis n'importe quel thread."""
+        GLib.idle_add(self.journal.append, message)
+
+    def rollback_last_change(self) -> None:
+        """Restaure le dernier point de restauration automatique (annulation en un clic)."""
+        snapshot = presets.latest_auto_snapshot(self.paths)
+        if snapshot is None:
+            self.toast("Aucun point de restauration disponible.")
+            return
+        self.journal.append(
+            f"Retour en arrière vers l'état du {str(snapshot.get('created_at') or '')[:19].replace('T', ' ')} "
+            f"({snapshot.get('reason') or 'modification'})…"
+        )
+        paths = self.paths
+        manifest = self.manifest
+        config = self.config
+
+        def work():
+            return presets.restore_auto_snapshot(paths, manifest, config, snapshot.get("_path"))
+
+        def done(result):
+            ok = getattr(result, "ok", True)
+            message = getattr(result, "message", "") or "État précédent restauré."
+            self.on_item_changed()
+            self.apply_decoration_layout()
+            self.config_page.refresh_current()
+            self.journal.append(message if ok else f"ERREUR : {message}")
+            self.toast(message)
+
+        def error(exc: Exception):
+            message = str(exc) or "Retour en arrière impossible."
+            self.journal.append(f"ERREUR : {message}")
+            self.toast(message)
+
+        run_async(work, done, error)
+
+    # -- installation locale -------------------------------------------------
+    def install_local_file_dialog(self) -> None:
+        """Demande une archive locale (.zip, .tar, .tar.zst…) puis l'installe."""
+        dialog = Gtk.FileDialog()
+        dialog.set_title(str(tr("Installer un fichier local")))
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        all_filter = Gtk.FileFilter()
+        all_filter.set_name("Archives de thèmes (*.zip, *.tar.xz, *.tar.gz, *.tar.zst)")
+        for pattern in ("*.zip", "*.tar", "*.tar.xz", "*.txz", "*.tar.gz", "*.tgz", "*.tar.bz2", "*.tar.zst", "*.tzst"):
+            all_filter.add_pattern(pattern)
+        filters.append(all_filter)
+        dialog.set_filters(filters)
+        dialog.set_default_filter(all_filter)
+
+        def on_done(dlg, result) -> None:
+            try:
+                gfile = dlg.open_finish(result)
+            except GLib.Error:
+                return
+            if gfile is None or not gfile.get_path():
+                return
+            self.install_local_archive(gfile.get_path())
+
+        dialog.open(self, None, on_done)
+
+    def install_local_archive(self, path: str, kind: str = "") -> None:
+        """Installe une archive locale et crée un point de restauration avant."""
+        self.journal.append(f"Installation du fichier local {path}…")
+        paths = self.paths
+        manifest = self.manifest
+
+        def work():
+            if self.config.auto_snapshot:
+                try:
+                    presets.save_auto_snapshot(paths, manifest, self.config, "installation d'un fichier local")
+                except Exception:  # noqa: BLE001 - facultatif
+                    pass
+            return installer.install_local_file(path, paths=paths, manifest=manifest, kind=kind)
+
+        def done(entry):
+            self.journal.append(
+                f"« {entry.name} » installé depuis un fichier local ({entry.file_count} fichiers) : {', '.join(entry.paths)}"
+            )
+            self.toast(f"« {entry.name} » installé")
+            self.on_item_changed()
+            self.downloads_page.refresh()
+
+        def error(exc: Exception):
+            message = str(exc) or "Installation impossible."
+            self.journal.append(f"ERREUR : {message}")
+            self.toast(message)
+
+        run_async(work, done, error)
 
     def open_folder(self, kind: str) -> None:
         """Ouvre le dossier de destination GNOME correspondant à la catégorie."""
@@ -459,7 +655,7 @@ class StudioWindow(Adw.ApplicationWindow):
             self.journal.append(f"Recherche de mises à jour sur GitHub ({GITHUB_REPO})…")
 
         def work():
-            return updater.check_for_update()
+            return updater.check_for_update(cache_dir=self.paths.cache_dir, use_cache=not manual)
 
         run_async(work, lambda info: self._on_update_checked(info, manual), lambda exc: self._on_update_check_error(exc, manual))
 

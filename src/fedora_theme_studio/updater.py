@@ -192,17 +192,164 @@ def _fallback_update(repo: str, current: str, timeout: float) -> ReleaseInfo | N
     return _repository_update(repo, version, current, tag="main")
 
 
-def check_for_update(
-    repo: str = GITHUB_REPO,
-    current: str = __version__,
-    timeout: float = 20.0,
-) -> ReleaseInfo | None:
-    """Retourne la mise à jour à installer (release GitHub, étiquette ou branche main)."""
+CACHE_SECONDS = 600
+
+
+def _release_to_dict(info: ReleaseInfo | None) -> dict | None:
+    if info is None:
+        return None
+    return {
+        "version": info.version,
+        "tag": info.tag,
+        "name": info.name,
+        "notes": info.notes,
+        "page_url": info.page_url,
+        "asset_url": info.asset_url,
+        "asset_name": info.asset_name,
+        "asset_size": info.asset_size,
+    }
+
+
+def _release_from_dict(raw: dict | None) -> ReleaseInfo | None:
+    if not isinstance(raw, dict) or not raw.get("version"):
+        return None
+    try:
+        return ReleaseInfo(
+            version=str(raw.get("version") or ""),
+            tag=str(raw.get("tag") or ""),
+            name=str(raw.get("name") or ""),
+            notes=str(raw.get("notes") or ""),
+            page_url=str(raw.get("page_url") or ""),
+            asset_url=str(raw.get("asset_url") or ""),
+            asset_name=str(raw.get("asset_name") or ""),
+            asset_size=int(raw.get("asset_size") or 0),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _read_update_cache(cache_dir: Path | None, current: str) -> tuple[dict | None, bool]:
+    """Retourne (données du cache, cache encore valide)."""
+    if cache_dir is None:
+        return None, False
+    path = Path(cache_dir) / "update-check.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, False
+    if not isinstance(raw, dict) or str(raw.get("current") or "") != str(current):
+        return None, False
+    try:
+        checked_at = float(raw.get("checked_at") or 0)
+    except (TypeError, ValueError):
+        return None, False
+    import time
+
+    fresh = (time.time() - checked_at) < CACHE_SECONDS
+    return raw, fresh
+
+
+def _write_update_cache(cache_dir: Path | None, current: str, info: ReleaseInfo | None) -> None:
+    if cache_dir is None:
+        return
+    import time
+
+    path = Path(cache_dir) / "update-check.json"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "checked_at": time.time(),
+            "current": str(current),
+            "info": _release_to_dict(info),
+            "error": "",
+        }
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
+
+
+def fetch_latest_tag_from_atom(repo: str = GITHUB_REPO, timeout: float = 15.0) -> tuple[str, str, str]:
+    """Lit la dernière release dans le flux Atom GitHub (sans limite d'API).
+
+    Retourne (tag, page_url, notes). Lève UpdateError si le flux est illisible.
+    """
+    import xml.etree.ElementTree as ET
+
+    url = f"https://github.com/{repo}/releases.atom"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/atom+xml"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise UpdateError(f"Impossible de joindre le flux GitHub : {exc}") from exc
+    try:
+        root = ET.fromstring(text)
+    except ET.ParseError as exc:
+        raise UpdateError("Flux Atom GitHub illisible.") from exc
+    ns = "{http://www.w3.org/2005/Atom}"
+    entry = root.find(f"{ns}entry")
+    if entry is None:
+        raise UpdateError("Aucune release dans le flux GitHub.")
+    title = (entry.findtext(f"{ns}title") or "").strip()
+    page_url = ""
+    for link in entry.findall(f"{ns}link"):
+        if (link.get("rel") or "alternate") == "alternate" and link.get("href"):
+            page_url = link.get("href") or ""
+            break
+    tag = ""
+    if "releases/tag/" in page_url:
+        tag = page_url.split("releases/tag/", 1)[1].strip("/")
+    if not tag:
+        tag = title
+    if not tag:
+        raise UpdateError("Étiquette introuvable dans le flux GitHub.")
+    notes = ""
+    content = entry.find(f"{ns}content")
+    if content is not None and content.text:
+        notes = content.text.strip()[:2000]
+    if not page_url and tag.startswith("v"):
+        page_url = f"https://github.com/{repo}/releases/tag/{tag}"
+    return tag, page_url, notes
+
+
+def _atom_update(repo: str, current: str, timeout: float) -> ReleaseInfo | None:
+    """Repli : cherche une version plus récente via le flux Atom des releases."""
+    tag, page_url, notes = fetch_latest_tag_from_atom(repo=repo, timeout=timeout)
+    version = tag.lstrip("vV")
+    if not is_newer(version, current):
+        return None
+    info = _repository_update(repo, version, current, tag=tag)
+    if info is None:
+        return None
+    return ReleaseInfo(
+        version=info.version,
+        tag=tag,
+        name=f"Version {version}",
+        notes=notes,
+        page_url=page_url or info.page_url,
+        asset_url=info.asset_url,
+        asset_name=info.asset_name,
+        asset_size=0,
+    )
+
+
+def _check_for_update_remote(repo: str, current: str, timeout: float) -> ReleaseInfo | None:
+    """Vérification réseau réelle : release GitHub, puis flux Atom, puis branche main."""
     try:
         release = fetch_latest_release(repo=repo, timeout=timeout)
     except UpdateError as exc:
-        if "Aucune release" in str(exc):
-            return _fallback_update(repo, current, timeout)
+        message = str(exc)
+        if "Aucune release" in message:
+            # Aucune release : ancien repli (étiquettes puis branche main), puis flux Atom.
+            try:
+                return _fallback_update(repo, current, timeout)
+            except UpdateError:
+                return _atom_update(repo, current, timeout)
+        if "Limite" in message:
+            # Limite de l'API GitHub : le flux Atom n'a pas cette limite.
+            return _atom_update(repo, current, timeout)
         raise
     tag = str(release.get("tag_name") or "")
     version = tag.lstrip("vV")
@@ -222,6 +369,33 @@ def check_for_update(
         asset_name=str(asset.get("name") or _asset_name(version)),
         asset_size=int(asset.get("size") or 0),
     )
+
+
+def check_for_update(
+    repo: str = GITHUB_REPO,
+    current: str = __version__,
+    timeout: float = 20.0,
+    cache_dir: Path | None = None,
+    use_cache: bool = True,
+) -> ReleaseInfo | None:
+    """Retourne la mise à jour à installer (release GitHub, étiquette ou branche main).
+
+    Si cache_dir est fourni, le résultat est mis en cache 10 minutes (update-check.json).
+    En cas d'erreur réseau, un cache plus ancien pour la même version est utilisé s'il existe.
+    """
+    cached, fresh = _read_update_cache(cache_dir, current)
+    if use_cache and fresh and cached is not None:
+        return _release_from_dict(cached.get("info"))
+    try:
+        info = _check_for_update_remote(repo, current, timeout)
+    except UpdateError:
+        if cached is not None:
+            info = _release_from_dict(cached.get("info"))
+            if info is not None:
+                return info
+        raise
+    _write_update_cache(cache_dir, current, info)
+    return info
 
 
 def download_update(release: ReleaseInfo, dest_dir: Path, progress: Progress | None = None) -> Path:

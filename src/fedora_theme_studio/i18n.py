@@ -303,6 +303,66 @@ EN.update(
 )
 
 
+EN.update(
+    {
+        "Téléchargements": "Downloads",
+        "Installer un fichier local…": "Install a local file…",
+        "Installer un fichier local": "Install a local file",
+        "Fichier local…": "Local file…",
+        "Ajouter à la file": "Add to queue",
+        "Dans la file": "In queue",
+        "Télécharger plus tard depuis la page Téléchargements": "Download later from the Downloads page",
+        "File d'attente": "Download queue",
+        "Archives conservées": "Kept archives",
+        "Archives conservées par catégorie": "Archives kept by category",
+        "Tout télécharger": "Download all",
+        "Installer les téléchargés": "Install downloaded items",
+        "Retirer les terminés": "Clear finished",
+        "Installer automatiquement après téléchargement": "Install automatically after download",
+        "Les éléments téléchargés sont installés dès que leur téléchargement est terminé.": "Downloaded items are installed as soon as their download finishes.",
+        "Les éléments de la file sont installés dès que leur téléchargement est terminé.": "Queued items are installed as soon as their download finishes.",
+        "Réessayer le téléchargement": "Retry download",
+        "Retirer de la file": "Remove from queue",
+        "Installer depuis l'archive conservée": "Install from the kept archive",
+        "En attente": "Queued",
+        "Téléchargement": "Downloading",
+        "Téléchargé": "Downloaded",
+        "Installé": "Installed",
+        "Erreur": "Error",
+        "Ouvrir le dossier des archives": "Open the archives folder",
+        "Rechercher un élément installé…": "Search installed items…",
+        "Tout sélectionner": "Select all",
+        "Supprimer la sélection": "Remove selected",
+        "Vérifier les mises à jour": "Check for item updates",
+        "Mettre à jour": "Update",
+        "Sélectionner pour une action groupée": "Select for bulk actions",
+        "Supprimer {count} élément(s) ?": "Remove {count} item(s)?",
+        "Rechercher dans cette catégorie…": "Search in this category…",
+        "État du bureau": "Desktop state",
+        "Revenir en arrière (dernier état)": "Undo last change (previous state)",
+        "Créer un point de restauration automatique": "Create an automatic restore point",
+        "Enregistre l'état du bureau avant chaque modification pour pouvoir revenir en arrière en un clic.": "Saves the desktop state before each change so you can undo it in one click.",
+        "Téléchargements, archives et restauration": "Downloads, archives and restore",
+        "Filtrer le journal…": "Filter the log…",
+        "Journal des opérations": "Operations log",
+        "Copier": "Copy",
+        "Effacer": "Clear",
+        "Relancer le shell": "Restart shell",
+        "Effacer l'écran du terminal": "Clear the terminal screen",
+        "Afficher seulement les lignes qui contiennent ce texte": "Show only lines containing this text",
+        "Copier tout le journal dans le presse-papiers": "Copy the whole log to the clipboard",
+        "Fermer et relancer le shell dans ce terminal": "Close and restart the shell in this terminal",
+        "Choisir un fichier…": "Choose a file…",
+        "Installer un thème ou une extension depuis une archive téléchargée sur votre ordinateur": "Install a theme or extension from an archive downloaded on your computer",
+        "Installez un thème, des icônes, un curseur, un fond d'écran ou une extension depuis une archive (.zip, .tar, .tar.zst…).": "Install a theme, icons, cursor, wallpaper or extension from an archive (.zip, .tar, .tar.zst…).",
+        "Comparer les éléments installés avec gnome-look.org et extensions.gnome.org": "Compare installed items with gnome-look.org and extensions.gnome.org",
+        "File vide · archives rangées dans le dossier de l'application": "Empty queue · archives stored in the application folder",
+        "Aucun élément dans la file. Ouvrez la fiche d'un thème et cliquez sur « Ajouter à la file » pour télécharger plusieurs fichiers d'affilée.": "No item in the queue. Open an item page and click “Add to queue” to download several files in a row.",
+        "Aucune archive conservée pour le moment. Les archives téléchargées sont rangées ici par catégorie pour être réinstallées ou sauvegardées.": "No archive kept yet. Downloaded archives are stored here by category for reinstall or backup.",
+    }
+)
+
+
 def tr(text: Any) -> Any:
     """Traduit un texte d'interface selon la langue active (retourne le texte tel quel sinon)."""
     if _current_language != "en" or not isinstance(text, str):

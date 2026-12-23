@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -166,13 +167,103 @@ def read_current(runner: Runner = _default_runner) -> CurrentSettings:
     return current
 
 
-def apply_gtk_theme(name: str, runner: Runner = _default_runner) -> CommandResult:
+GTK4_MARKER = "/* Fedora Theme Studio : thème GTK 4 / Libadwaita */"
+DEFAULT_GTK_THEMES = {"", "Adwaita", "Adwaita-dark", "HighContrast", "HighContrastInverse"}
+
+
+def _config_home(config_home: Path | None = None) -> Path:
+    if config_home is not None:
+        return Path(config_home)
+    home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    return home
+
+
+def _theme_search_dirs(home: Path | None = None) -> list[Path]:
+    home = Path(home) if home is not None else Path.home()
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+    return [data_home / "themes", home / ".themes", Path("/usr/share/themes")]
+
+
+def find_gtk_theme_dir(name: str, *, home: Path | None = None) -> Path | None:
+    """Dossier d'un thème GTK portant ce nom (dans ~/.local/share/themes, ~/.themes ou /usr/share/themes)."""
+    if not name:
+        return None
+    for base in _theme_search_dirs(home):
+        candidate = base / name
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
+def link_gtk4_theme(name: str, *, home: Path | None = None, config_home: Path | None = None) -> tuple[bool, str]:
+    """Relie le thème GTK 4 / Libadwaita choisi dans ~/.config/gtk-4.0 (gtk.css + assets).
+
+    Les applications Libadwaita ignorent gsettings gtk-theme : elles lisent ~/.config/gtk-4.0/gtk.css.
+    Retourne (thème GTK 4 relié, message).
+    """
+    config = _config_home(config_home)
+    gtk4_dir = config / "gtk-4.0"
+    css_file = gtk4_dir / "gtk.css"
+    assets_link = gtk4_dir / "assets"
+
+    def remove_ours() -> None:
+        try:
+            if css_file.is_file() and not css_file.is_symlink():
+                if css_file.read_text(encoding="utf-8", errors="ignore").startswith(GTK4_MARKER):
+                    css_file.unlink()
+            if assets_link.is_symlink():
+                assets_link.unlink()
+        except OSError:
+            pass
+
+    if name in DEFAULT_GTK_THEMES:
+        remove_ours()
+        return False, ""
+    theme_dir = find_gtk_theme_dir(name, home=home)
+    if theme_dir is None:
+        return False, "Thème GTK 4 : dossier du thème introuvable."
+    theme_gtk4 = theme_dir / "gtk-4.0"
+    theme_css = theme_gtk4 / "gtk.css"
+    if not theme_css.is_file():
+        remove_ours()
+        return False, "Ce thème n'a pas de dossier gtk-4.0 : les applications Libadwaita gardent leur apparence."
+    try:
+        gtk4_dir.mkdir(parents=True, exist_ok=True)
+        if assets_link.is_symlink() or assets_link.exists():
+            if assets_link.is_symlink() or assets_link.is_file():
+                assets_link.unlink()
+        theme_assets = theme_gtk4 / "assets"
+        if theme_assets.is_dir():
+            assets_link.symlink_to(theme_assets.resolve())
+        elif assets_link.is_symlink():
+            assets_link.unlink()
+        # @import pour le thème : les applications Libadwaita suivent ce fichier.
+        lines = [GTK4_MARKER, f'@import url("{theme_css.resolve().as_uri()}");']
+        css_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return True, "Thème GTK 4 / Libadwaita relié (gtk-4.0/gtk.css)."
+    except OSError as exc:
+        return False, f"Thème GTK 4 : écriture impossible ({exc})."
+
+
+def apply_gtk_theme(
+    name: str,
+    runner: Runner = _default_runner,
+    *,
+    home: Path | None = None,
+    config_home: Path | None = None,
+) -> CommandResult:
     result = _gsettings_set(SCHEMA_INTERFACE, "gtk-theme", name, runner)
     if not result.ok:
         return result
     # GNOME 42+ : les applications Libadwaita suivent color-scheme.
     _gsettings_set(SCHEMA_INTERFACE, "color-scheme", color_scheme_for(name), runner)
-    return CommandResult(True, f"Thème GTK « {name} » appliqué.")
+    linked, gtk4_message = link_gtk4_theme(name, home=home, config_home=config_home)
+    message = f"Thème GTK « {name} » appliqué."
+    if linked:
+        message += " Applications GTK 4 / Libadwaita reliées."
+    elif gtk4_message and name not in DEFAULT_GTK_THEMES:
+        message += f" {gtk4_message}"
+    return CommandResult(True, message)
 
 
 def apply_shell_theme(name: str, runner: Runner = _default_runner) -> CommandResult:

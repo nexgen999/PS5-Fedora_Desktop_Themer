@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
-from .. import __app_name__, __version__, installer  # noqa: E402
+from .. import __app_name__, __version__, diagnostics, installer  # noqa: E402
 from ..api import format_downloads, format_size, item_downloads, item_previews, item_summary  # noqa: E402
 from ..i18n import tr  # noqa: E402
 from ..config import GITHUB_REPO, KIND_LABELS, WEBSITE  # noqa: E402
@@ -243,6 +243,12 @@ class ItemView(Adw.Bin):
         self.meta_label = make_label(self._meta_text(item), css=("dim-label", "caption"), wrap=True)
         body.append(self.meta_label)
 
+        # Compatibilité GNOME Shell (thèmes Shell et extensions)
+        self.compat_label = make_label("", css=("dim-label", "caption"), wrap=True)
+        self.compat_label.set_visible(False)
+        body.append(self.compat_label)
+        self._update_compatibility(item, kind)
+
         summary = item_summary(item)
         self._summary_text = summary
 
@@ -335,6 +341,11 @@ class ItemView(Adw.Bin):
         self.configure_button.connect("clicked", self._on_configure)
         self.configure_button.set_visible(self.kind in {"gtk", "shell", "icons", "cursors", "wallpapers", "extensions"})
         actions.append(self.configure_button)
+        self.queue_button = make_button("Ajouter à la file", "list-add-symbolic", css=("pill",))
+        self.queue_button.set_tooltip_text(tr("Télécharger plus tard depuis la page Téléchargements"))
+        self.queue_button.connect("clicked", self._on_add_to_queue)
+        actions.append(self.queue_button)
+        self._refresh_queue_button()
 
         page_url = str(item.get("detailpage") or f"{WEBSITE}/p/{cid}")
         link = Gtk.LinkButton(uri=page_url)
@@ -365,6 +376,55 @@ class ItemView(Adw.Bin):
         if self.item.get("_source") == "ego":
             return self.item.get("_uuid") or ""
         return self.item.get("id")
+
+    # -- compatibilité GNOME Shell ------------------------------------------
+    def _update_compatibility(self, item: dict[str, Any], kind: str) -> None:
+        if kind not in {"shell", "extensions"}:
+            self.compat_label.set_visible(False)
+            return
+        try:
+            version = self.window.gnome_shell_version()
+            status, message = diagnostics.compatibility(item, kind, version)
+        except Exception:  # noqa: BLE001 - facultatif
+            self.compat_label.set_visible(False)
+            return
+        if status == "unknown" or not message:
+            self.compat_label.set_visible(False)
+            return
+        self.compat_label.set_text(message)
+        self.compat_label.set_visible(True)
+        self.compat_label.remove_css_class("compat-ok")
+        self.compat_label.remove_css_class("compat-warning")
+        self.compat_label.remove_css_class("dim-label")
+        self.compat_label.add_css_class("compat-warning" if status == "incompatible" else "compat-ok")
+
+    # -- file de téléchargement ---------------------------------------------
+    def _refresh_queue_button(self) -> None:
+        try:
+            queued = self.window.download_manager.is_queued(self.item.get("id"))
+        except Exception:  # noqa: BLE001
+            queued = False
+        self.queue_button.set_sensitive(not queued and not self._busy)
+        set_button_label(self.queue_button, "Dans la file" if queued else "Ajouter à la file")
+
+    def _on_add_to_queue(self, *_args) -> None:
+        if self._busy:
+            return
+        download = self._selected_download()
+        source_item = dict(self.full_item or self.item)
+        try:
+            task = self.window.download_manager.add(source_item, self.kind, download, start=False)
+        except Exception as exc:  # noqa: BLE001 - message à l'utilisateur
+            message = str(exc) or "Ajout impossible à la file."
+            self.window.journal.append(f"ERREUR : {message}")
+            self.window.toast(message)
+            return
+        name = str(source_item.get("name") or "élément")
+        dl_name = task.download_name or (str(download.get("name") or "") if download else "") or name
+        self.window.journal.append(f"« {name} » ajouté à la file de téléchargement ({dl_name}).")
+        self.window.toast(f"« {name} » ajouté à la file")
+        self._refresh_queue_button()
+        self.window.downloads_page.refresh()
 
     def _load_full_item(self) -> dict[str, Any]:
         return self.client.content(self._content_key())
@@ -448,7 +508,8 @@ class ItemView(Adw.Bin):
             if self._busy:
                 return
             paths = "\n".join(entry.paths)
-            self.state_label.set_text(f"Installé dans :\n{paths}")
+            archive = f"\nArchive conservée : {entry.archive}" if entry.archive else ""
+            self.state_label.set_text(f"Installé dans :\n{paths}{archive}")
             self.state_label.set_visible(True)
         else:
             set_button_label(self.install_button, "Installer")
@@ -456,6 +517,7 @@ class ItemView(Adw.Bin):
                 return
             self.state_label.set_text("")
             self.state_label.set_visible(False)
+        self._refresh_queue_button()
 
     def _on_configure(self, *_args) -> None:
         entry = self.window.manifest.get(self.item.get("id"))
@@ -480,6 +542,7 @@ class ItemView(Adw.Bin):
             self.summary_label.set_text(summary)
             self.summary_label.set_visible(True)
         self.meta_label.set_text(self._meta_text(self.item))
+        self._update_compatibility(self.item, self.kind)
         self._populate_downloads()
         if full.get("name"):
             self.title_widget.set_title(str(full["name"]))
@@ -560,13 +623,16 @@ class ItemView(Adw.Bin):
             self.full_item = full
             self.item = {**self.item, **full}
         self._set_progress(1.0, "Installation terminée")
+        archive_info = f" · archive : {entry.archive}" if entry.archive else ""
         self.window.journal.append(
-            f"« {entry.name} » installé ({entry.file_count} fichiers) : {', '.join(entry.paths)}"
+            f"« {entry.name} » installé ({entry.file_count} fichiers) : {', '.join(entry.paths)}{archive_info}"
         )
         self.window.toast(f"« {entry.name} » installé")
         self.window.on_item_changed()
+        self.window.downloads_page.refresh()
         self.error_label.set_visible(False)
         self._refresh_state()
+        self._refresh_queue_button()
         if self._alive:
             self.gallery.set_visible(True)
 

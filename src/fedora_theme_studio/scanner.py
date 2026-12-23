@@ -390,9 +390,14 @@ def scan_installed(paths: AppPaths, manifest: Manifest | None = None) -> list[Fo
     return items
 
 
-def remove_unmanaged(path_str: str, paths: AppPaths) -> str:
-    """Supprime un élément détecté (non géré par l'application), avec contrôle de sécurité."""
+def remove_unmanaged(path_str: str, paths: AppPaths, *, trash: bool = False) -> str:
+    """Supprime un élément détecté (non géré par l'application), avec contrôle de sécurité.
+
+    Si trash=True, tente d'abord de l'envoyer à la corbeille (gio trash).
+    """
     import shutil
+
+    from .installer import trash_path
 
     target = Path(path_str)
     roots = list(paths.allowed_roots()) + [paths.legacy_themes_dir] if paths.legacy_themes_dir else list(paths.allowed_roots())
@@ -409,6 +414,8 @@ def remove_unmanaged(path_str: str, paths: AppPaths) -> str:
     if not allowed:
         raise ValueError(f"Chemin refusé pour la suppression : {path_str}")
     if not target.exists() and not target.is_symlink():
+        return target.name
+    if trash and trash_path(target):
         return target.name
     if target.is_symlink() or target.is_file():
         target.unlink()

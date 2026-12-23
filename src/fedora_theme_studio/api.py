@@ -200,6 +200,23 @@ def format_size(kb: Any) -> str:
     return f"{n} Ko"
 
 
+def version_newer(candidate: str, local: str) -> bool:
+    """Compare deux versions type « 1.2.3 » (vrai si candidate est plus récente que local)."""
+    import re
+
+    def parse(value: str) -> tuple[int, ...]:
+        match = re.search(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(value or ""))
+        if not match:
+            return (0,)
+        return tuple(int(p) if p is not None else 0 for p in match.groups())
+
+    a, b = parse(candidate), parse(local)
+    length = max(len(a), len(b))
+    a += (0,) * (length - len(a))
+    b += (0,) * (length - len(b))
+    return a > b
+
+
 def download_file(
     url: str,
     dest,
@@ -209,51 +226,106 @@ def download_file(
     expected_size_kb: int = 0,
     user_agent: str = USER_AGENT,
     timeout: float = 30.0,
+    resume: bool = True,
 ) -> None:
-    """Télécharge url vers dest avec barre de progression (0.0 → 1.0)."""
+    """Télécharge url vers dest avec barre de progression (0.0 → 1.0).
+
+    Si un fichier .part existe (téléchargement interrompu), la reprise reprend les octets déjà reçus
+    avec l'en-tête HTTP Range. Si le serveur ignore la plage, le téléchargement repart de zéro.
+    """
     import hashlib
     from pathlib import Path
 
     destination = Path(dest)
     destination.parent.mkdir(parents=True, exist_ok=True)
     part = destination.with_name(destination.name + ".part")
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": user_agent, "Referer": WEBSITE + "/", "Accept": "*/*"},
-    )
+    existing = 0
     digest = hashlib.md5()
+    if resume and part.is_file():
+        try:
+            existing = part.stat().st_size
+            if existing > 0:
+                with part.open("rb") as fh:
+                    while True:
+                        block = fh.read(1048576)
+                        if not block:
+                            break
+                        digest.update(block)
+        except OSError:
+            existing = 0
+            digest = hashlib.md5()
+    headers = {"User-Agent": user_agent, "Referer": WEBSITE + "/", "Accept": "*/*"}
+    if existing > 0:
+        headers["Range"] = f"bytes={existing}-"
+    req = urllib.request.Request(url, headers=headers)
+    completed = False
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, part.open("wb") as fh:
-            total = _to_int(resp.headers.get("Content-Length"), 0)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200) or 200
+            length = _to_int(resp.headers.get("Content-Length"), 0)
+            if existing > 0 and status == 206:
+                # Le serveur accepte la reprise : on ajoute les octets restants.
+                total = existing + length if length > 0 else 0
+                mode = "ab"
+            else:
+                # Réponse complète (200) ou reprise impossible : on repart de zéro.
+                existing = 0
+                digest = hashlib.md5()
+                total = length
+                mode = "wb"
             if total <= 0 and expected_size_kb > 0:
                 total = expected_size_kb * 1024
-            done = 0
-            last_report = 0.0
-            while True:
-                chunk = resp.read(262144)
-                if not chunk:
-                    break
-                fh.write(chunk)
-                digest.update(chunk)
-                done += len(chunk)
-                now = time.monotonic()
-                if progress and (now - last_report >= 0.15 or (total and done >= total)):
-                    last_report = now
-                    fraction = (done / total) if total > 0 else -1.0
-                    progress(min(fraction, 1.0) if total else -1.0, f"Téléchargement… {done / 1048576:.1f} Mo")
+            with part.open(mode) as fh:
+                done = existing
+                last_report = 0.0
+                while True:
+                    chunk = resp.read(262144)
+                    if not chunk:
+                        break
+                    fh.write(chunk)
+                    digest.update(chunk)
+                    done += len(chunk)
+                    now = time.monotonic()
+                    if progress and (now - last_report >= 0.15 or (total and done >= total)):
+                        last_report = now
+                        fraction = (done / total) if total > 0 else -1.0
+                        progress(min(fraction, 1.0) if total else -1.0, f"Téléchargement… {done / 1048576:.1f} Mo")
         if expected_md5 and digest.hexdigest() != expected_md5:
             raise ApiError("Le fichier téléchargé est corrompu (somme MD5 différente).")
         part.replace(destination)
+        completed = True
     except urllib.error.HTTPError as exc:
-        raise ApiError(f"Téléchargement refusé par le serveur (HTTP {exc.code}).") from exc
+        if exc.code == 416 and existing > 0:
+            # Le fichier .part est déjà complet (ou plus long que la ressource distante).
+            if expected_md5 and digest.hexdigest() == expected_md5:
+                part.replace(destination)
+                completed = True
+            else:
+                try:
+                    part.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                return download_file(
+                    url,
+                    dest,
+                    progress=progress,
+                    expected_md5=expected_md5,
+                    expected_size_kb=expected_size_kb,
+                    user_agent=user_agent,
+                    timeout=timeout,
+                    resume=False,
+                )
+        else:
+            raise ApiError(f"Téléchargement refusé par le serveur (HTTP {exc.code}).") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ApiError(f"Échec du téléchargement : {exc}") from exc
-    finally:
+    if not completed:
         if part.exists():
             try:
                 part.unlink()
             except OSError:
                 pass
+        raise ApiError("Téléchargement interrompu.")
     if progress:
         progress(1.0, "Téléchargement terminé")
 

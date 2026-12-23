@@ -206,6 +206,15 @@ class AppPaths:
     def download_cache(self) -> Path:
         return self.cache_dir / "downloads"
 
+    @property
+    def archives_dir(self) -> Path:
+        """Archives téléchargées, conservées par catégorie dans le dossier de l'application."""
+        return self.data_dir / APP_STATE_DIR_NAME / "archives"
+
+    def archive_dir(self, kind: str) -> Path:
+        """Dossier d'archives d'une catégorie (thèmes, icônes, curseurs, fonds, extensions)."""
+        return self.archives_dir / sanitize_name(kind, "autres")
+
     def target_dir(self, kind: str) -> Path:
         if kind in {"gtk", "shell"}:
             return self.themes_dir
@@ -230,6 +239,9 @@ class AppConfig:
     titlebar_minimize: bool = True
     titlebar_maximize: bool = True
     titlebar_buttons_left: bool = False
+    auto_install_downloads: bool = False  # installer automatiquement après téléchargement
+    keep_archives: bool = True  # conserver les archives par catégorie
+    auto_snapshot: bool = True  # point de restauration avant chaque modification
     extra: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -252,6 +264,9 @@ class AppConfig:
             titlebar_minimize=bool(raw.get("titlebar_minimize", True)),
             titlebar_maximize=bool(raw.get("titlebar_maximize", True)),
             titlebar_buttons_left=bool(raw.get("titlebar_buttons_left", False)),
+            auto_install_downloads=bool(raw.get("auto_install_downloads", False)),
+            keep_archives=bool(raw.get("keep_archives", True)),
+            auto_snapshot=bool(raw.get("auto_snapshot", True)),
         )
 
     def save(self, paths: AppPaths) -> None:
@@ -264,6 +279,9 @@ class AppConfig:
             "titlebar_minimize": self.titlebar_minimize,
             "titlebar_maximize": self.titlebar_maximize,
             "titlebar_buttons_left": self.titlebar_buttons_left,
+            "auto_install_downloads": self.auto_install_downloads,
+            "keep_archives": self.keep_archives,
+            "auto_snapshot": self.auto_snapshot,
         }
         paths.config_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
 

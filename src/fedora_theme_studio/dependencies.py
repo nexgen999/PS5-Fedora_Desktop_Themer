@@ -55,21 +55,40 @@ def privilege_prefix() -> list[str]:
     return []
 
 
-def install_command(packages: Sequence[str], prefix: Sequence[str] | None = None) -> list[str]:
-    """Construit la commande d'installation dnf (ex. pkexec dnf install -y …)."""
+def is_immutable_system() -> bool:
+    """Vrai sur un système Fedora immuable (Silverblue, Kinoite, Bazzite…) basé sur rpm-ostree."""
+    from pathlib import Path
+
+    if Path("/run/ostree-booted").exists():
+        return True
+    return shutil.which("dnf") is None and shutil.which("rpm-ostree") is not None
+
+
+def install_command(
+    packages: Sequence[str], prefix: Sequence[str] | None = None, immutable: bool | None = None
+) -> list[str]:
+    """Construit la commande d'installation (dnf classique, ou rpm-ostree sur système immuable)."""
     if prefix is None:
         prefix = privilege_prefix()
+    if immutable is None:
+        immutable = is_immutable_system()
+    if immutable:
+        return [*prefix, "rpm-ostree", "install", "--idempotent", "--allow-inactive", *packages]
     return [*prefix, "dnf", "install", "-y", *packages]
 
 
 def install_packages(packages: Sequence[str], runner: Runner = subprocess.run) -> bool:
-    """Installe les paquets avec dnf via pkexec ou sudo. Retourne True si réussi."""
+    """Installe les paquets avec dnf (ou rpm-ostree). Retourne True si réussi."""
     packages = [p for p in packages if p]
     if not packages:
         return True
-    if not shutil.which("dnf"):
+    immutable = is_immutable_system()
+    if immutable:
+        if not shutil.which("rpm-ostree"):
+            return False
+    elif not shutil.which("dnf"):
         return False
-    command = install_command(packages)
+    command = install_command(packages, immutable=immutable)
     if not command:
         return False
     try:
@@ -80,7 +99,12 @@ def install_packages(packages: Sequence[str], runner: Runner = subprocess.run) -
 
 
 def manual_help() -> str:
-    return "Installez-les manuellement avec :\nsudo dnf install -y " + " ".join(FEDORA_PACKAGES)
+    help_text = "Installez-les manuellement avec :\nsudo dnf install -y " + " ".join(FEDORA_PACKAGES)
+    help_text += (
+        "\n\nSur Fedora Silverblue ou Kinoite (système immuable) :\n"
+        "sudo rpm-ostree install " + " ".join(FEDORA_PACKAGES) + "\npuis redémarrez le système."
+    )
+    return help_text
 
 
 def ensure_dependencies(attempted_env: str = "FTS_DEPS_ATTEMPTED") -> bool:
@@ -99,13 +123,26 @@ def ensure_dependencies(attempted_env: str = "FTS_DEPS_ATTEMPTED") -> bool:
         print(manual_help(), file=sys.stderr)
         return False
     os.environ[attempted_env] = "1"
-    if not shutil.which("dnf"):
+    immutable = is_immutable_system()
+    if immutable:
+        if not shutil.which("rpm-ostree"):
+            print("La commande rpm-ostree est introuvable sur ce système immuable.", file=sys.stderr)
+            print(manual_help(), file=sys.stderr)
+            return False
+    elif not shutil.which("dnf"):
         print("La commande dnf est introuvable (système non-Fedora ?).", file=sys.stderr)
         print(manual_help(), file=sys.stderr)
         return False
     if not install_packages(missing):
         print("L'installation automatique a échoué (mot de passe refusé ou réseau indisponible).", file=sys.stderr)
         print(manual_help(), file=sys.stderr)
+        return False
+    if immutable:
+        print(
+            "Composants installés sur le système immuable. Redémarrez le système puis relancez Fedora Theme Studio.",
+            file=sys.stderr,
+            flush=True,
+        )
         return False
     # Seuls les composants VTE (terminaux) peuvent rester absents sans bloquer.
     still_required = missing_packages(only_required=True)
