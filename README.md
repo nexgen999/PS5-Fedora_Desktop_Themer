@@ -233,7 +233,7 @@ python3 -m unittest discover -s tests
 # Vérification de syntaxe
 python3 -m compileall -q src
 
-# Régénérer les maquettes HTML des captures d'écran
+# Régénérer les maquettes HTML des pages non capturées (Parcourir, Fiche, Fond d'écran, Presets, Paramètres)
 python3 docs/mockup/build_mockups.py /tmp/mockup
 ```
 
@@ -243,7 +243,7 @@ Structure du projet :
 bin/fedora-theme-studio        lanceur shell
 src/fedora_theme_studio/       code Python (API OCS/EGO, installeur, scanner des thèmes, réglages GNOME, presets, dépendances, mises à jour, UI GTK4/Adw)
 data/                          fichier .desktop, AppStream, icône PNG/SVG
-docs/screenshots/              captures d'écran (maquettes) utilisées par ce README
+docs/screenshots/              captures d'écran du README (captures réelles 0.3.0 + maquettes HTML pour les autres pages)
 docs/mockup/                   générateur HTML des maquettes
 tests/                         tests unitaires du backend
 install.sh                     installeur local (~/.local) avec installation auto des dépendances
