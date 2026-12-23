@@ -292,12 +292,14 @@
   padding: 4px 2px;
 }
 
-text.dl-done {
+progressbar.dl-done text {
   color: @success_color;
+  font-weight: 700;
 }
 
-text.dl-error {
+progressbar.dl-error text {
   color: @error_color;
+  font-weight: 700;
 }
 
 progressbar.dl-done progress {
@@ -308,9 +310,24 @@ progressbar.dl-error progress {
   background-color: @error_color;
 }
 
-.download-progress progress {
-  min-height: 8px;
+progressbar.download-progress {
+  min-height: 18px;
+}
+
+progressbar.download-progress trough {
+  min-height: 10px;
   border-radius: 999px;
+}
+
+progressbar.download-progress progress {
+  min-height: 10px;
+  border-radius: 999px;
+}
+
+progressbar.download-progress text {
+  font-size: 0.78em;
+  font-weight: 700;
+  margin-top: 2px;
 }
 
 /* Compatibilité GNOME Shell */

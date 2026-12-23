@@ -29,6 +29,23 @@ def _size_text(size_kb: Any) -> str:
     return "" if "inconnue" in text else text
 
 
+def _bytes_text(size: Any) -> str:
+    """Formate un nombre exact d'octets (évite « taille inconnue » pour les petits fichiers)."""
+    try:
+        value = int(size or 0)
+    except (TypeError, ValueError):
+        value = 0
+    if value <= 0:
+        return "0 o"
+    if value >= 1024 ** 3:
+        return f"{value / 1024 ** 3:.1f} Go"
+    if value >= 1024 ** 2:
+        return f"{value / 1024 ** 2:.1f} Mo"
+    if value >= 1024:
+        return f"{value / 1024:.1f} Ko"
+    return f"{value} o"
+
+
 class _TaskRow(Gtk.ListBoxRow):
     """Ligne d'un élément dans la file de téléchargement (nom, fichier, barre, actions)."""
 
@@ -72,6 +89,7 @@ class _TaskRow(Gtk.ListBoxRow):
         self.progress = Gtk.ProgressBar()
         self.progress.set_show_text(True)
         self.progress.set_hexpand(True)
+        self.progress.add_css_class("download-progress")
         texts.append(self.progress)
         box.append(texts)
 
@@ -383,7 +401,7 @@ class DownloadsPage(Gtk.Box):
         total_size = sum(int(a.get("size") or 0) for a in archives)
         root = self.manager.paths.archives_dir
         try:
-            size_text = format_size(total_size // 1024) if total_size else "0 Ko"
+            size_text = _bytes_text(total_size)
             self.archives_row.set_subtitle(f"{len(archives)} archive(s) · {size_text} · {root}")
         except Exception:  # noqa: BLE001
             pass
@@ -393,7 +411,7 @@ class DownloadsPage(Gtk.Box):
             row = Adw.ActionRow()
             row.set_title(str(info.get("name") or ""))
             kind_label = str(tr(KIND_LABELS.get(str(info.get("kind")), str(info.get("kind")))))
-            row.set_subtitle(f"{kind_label} · {format_size(int(info.get('size') or 0) // 1024)}")
+            row.set_subtitle(f"{kind_label} · {_bytes_text(info.get('size'))}")
             prefix = Gtk.Image.new_from_icon_name("package-x-generic-symbolic")
             prefix.set_valign(Gtk.Align.CENTER)
             row.add_prefix(prefix)

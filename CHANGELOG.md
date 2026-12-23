@@ -24,6 +24,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respe
 - **Terminal et journal** : journal coloré par niveau (erreurs, succès, avertissements, commandes), filtre texte, copie du journal, limite de 3000 lignes, défilement intelligent. Terminal relancable (« Relancer le shell »), écran effaçable, couleurs sombres, panneau redimensionnable entre journal et terminal.
 - **Téléchargement direct depuis une fiche** : barre de progression visuelle avec pourcentage et archive conservée par catégorie.
 - **Paramètres** : section « Téléchargements, archives et restauration » (points de restauration automatiques, installation automatique, fichier local).
+- **Logo de la page À propos réduit de moitié** (64 px au lieu de 128 px).
+- **En-tête** : les onglets s'adaptent à la largeur (icônes seules si nécessaire) pour ne plus couper « Terminal ».
+- **Taille des archives** : les petits fichiers affichent leur taille en octets (au lieu de « taille inconnue »).
+- **Barres de progression** : texte d'état lisible et coloré (vert pour installé, rouge pour erreur).
+- **Captures d'écran** : vraies captures de l'application 0.3.0 pour Installés, Téléchargements, Terminal, État du bureau et À propos.
 
 ## [0.2.1] - 2026-12-22
 

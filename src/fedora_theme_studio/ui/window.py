@@ -85,7 +85,8 @@ class StudioWindow(Adw.ApplicationWindow):
         header.pack_start(self._build_menu_button())
         switcher = Adw.ViewSwitcher()
         switcher.set_stack(self.view_stack)
-        switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
+        # NARROW : libellés complets si la place le permet, icônes seules sinon (évite de couper « Terminal »).
+        switcher.set_policy(Adw.ViewSwitcherPolicy.NARROW)
         header.set_title_widget(switcher)
 
         # Icône de mise à jour + version en haut à droite
@@ -303,7 +304,6 @@ class StudioWindow(Adw.ApplicationWindow):
         restart_button = make_button("Relancer le shell", "view-refresh-symbolic", css=("flat",))
         restart_button.set_tooltip_text(str(tr("Fermer et relancer le shell dans ce terminal")))
         tbar.append(restart_button)
-        box.append(tbar)
 
         terminal = TerminalWidget()
         clear_terminal_button.connect("clicked", lambda *_: terminal.clear())
@@ -312,13 +312,18 @@ class StudioWindow(Adw.ApplicationWindow):
             f"Shell : {terminal.shell_name} · "
             + ("VTE (couleurs et sélection complètes)" if terminal.using_vte else "terminal de secours PTY (installez vte291-gtk4 pour VTE)")
         )
+        terminal_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        terminal_box.set_vexpand(True)
+        terminal_box.set_hexpand(True)
+        terminal_box.append(tbar)
+        terminal_box.append(terminal)
 
         paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
         paned.set_vexpand(True)
         paned.set_hexpand(True)
         paned.set_wide_handle(True)
         paned.set_start_child(journal)
-        paned.set_end_child(terminal)
+        paned.set_end_child(terminal_box)
         paned.set_resize_start_child(False)
         paned.set_resize_end_child(True)
         paned.set_shrink_start_child(False)

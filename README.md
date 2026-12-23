@@ -35,7 +35,7 @@
 
 ## Aperçu de l'application
 
-*(Maquettes de l'interface, générées à partir de vraies vignettes gnome-look.org.)*
+*(Captures réelles de l'application 0.3.0 pour Installés, Téléchargements, Terminal, État du bureau et À propos ; les autres pages sont des maquettes générées à partir de vraies vignettes gnome-look.org.)*
 
 | Parcourir les thèmes | Fiche détaillée à onglets |
 | --- | --- |
@@ -52,6 +52,10 @@
 | Terminal intégré et journal | À propos |
 | --- | --- |
 | ![Terminal](docs/screenshots/terminal.png) | ![À propos](docs/screenshots/about.png) |
+
+| Téléchargements et archives | État du bureau |
+| --- | --- |
+| ![Téléchargements](docs/screenshots/downloads.png) | ![État du bureau](docs/screenshots/diagnostics.png) |
 
 ## Installation directe (une seule ligne)
 

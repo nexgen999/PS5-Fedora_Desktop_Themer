@@ -124,11 +124,14 @@ def build_about_content() -> Gtk.Widget:
         Path(""),
     )
     if icon_path.is_file():
-        picture = Gtk.Picture.new_for_filename(str(icon_path))
-        picture.set_content_fit(Gtk.ContentFit.CONTAIN)
-        picture.set_size_request(128, 128)
-        picture.set_halign(Gtk.Align.CENTER)
-        box.append(picture)
+        # Gtk.Image + pixel_size force exactement 64 px (50 % de l'ancien logo de 128 px).
+        icon = Gtk.Image.new_from_file(str(icon_path))
+        icon.set_pixel_size(64)
+        icon.set_halign(Gtk.Align.CENTER)
+        icon.set_valign(Gtk.Align.CENTER)
+        icon.set_margin_top(4)
+        icon.set_margin_bottom(4)
+        box.append(icon)
     else:
         icon = Gtk.Image.new_from_icon_name("applications-graphics-symbolic")
         icon.set_pixel_size(96)

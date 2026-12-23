@@ -287,7 +287,7 @@ class InstalledPage(Gtk.Box):
         self.update_check_button.set_sensitive(not self._checking_updates)
         self.update_check_button.connect("clicked", self._check_updates)
         bar.append(self.update_check_button)
-        self.bulk_remove_button = make_button("Supprimer la sélection", "user-trash-symbolic", css=("destructive-action", "pill"))
+        self.bulk_remove_button = make_button("Supprimer la sélection", "user-trash-symbolic", css=("pill",))
         self.bulk_remove_button.set_sensitive(bool(self._selected_paths))
         self.bulk_remove_button.connect("clicked", self._ask_remove_selected)
         bar.append(self.bulk_remove_button)
