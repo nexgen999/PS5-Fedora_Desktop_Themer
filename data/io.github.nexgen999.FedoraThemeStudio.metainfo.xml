@@ -24,6 +24,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.1" date="2026-12-23">
+      <description>
+        <p>Paquet RPM Fedora et mise à jour automatique du RPM (dnf ou rpm-ostree), fichiers « latest » à URL fixes pour le zip et le RPM, procédure de publication documentée.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-23">
       <description>
         <p>Gestionnaire de téléchargements avec file d'attente, archives conservées par catégorie, retour en arrière en un clic, thème GTK 4 / Libadwaita relié, page État du bureau, mises à jour des éléments installés, installation de fichiers locaux, compatibilité GNOME Shell et support Silverblue.</p>

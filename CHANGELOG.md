@@ -3,6 +3,17 @@
 Toutes les versions notables de Fedora Theme Studio sont listées ici.
 Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respecte le [versionnage sémantique](https://semver.org/lang/fr/).
 
+## [0.3.1] - 2026-12-23
+
+### Ajouté
+- **Paquet RPM Fedora** : le workflow de release construit aussi `fedora-theme-studio-<version>.rpm` (paquet sans architecture, dépendances `python3`, `python3-gobject`, `gtk4`, `libadwaita`, `vte291-gtk4`, spécification `packaging/fedora-theme-studio.spec`) et le joint à la release. Installation avec `sudo dnf install <fichier.rpm>` (ou `rpm-ostree install` sur Silverblue / Kinoite).
+- **URL fixes pour la dernière version** : chaque release contient aussi `fedora-theme-studio-latest.zip` et `fedora-theme-studio-latest.rpm`, accessibles via `.../releases/latest/download/<nom>` ; le README et `install.sh` les utilisent.
+- **Mise à jour automatique du paquet RPM** : si l'application est installée par RPM (`/usr/share/fedora-theme-studio`), l'auto-update télécharge la pièce jointe RPM de la release (`rpm_url`, `rpm_name`, `rpm_size`) et l'installe avec `pkexec dnf install -y` (ou `pkexec rpm-ostree install` sur Silverblue / Kinoite, avec redémarrage demandé) au lieu de remplacer ses fichiers elle-même.
+- **Documentation** : procédure simple de publication d'une version (tag `vX.Y.Z`, workflow GitHub « Release », vérification de la release et de `check_for_update`) dans README et INSTRUCTION.
+
+### Corrigé
+- Test du repli sur la branche `main` rendu indépendant du réseau (il échouait dès qu'une vraie étiquette existait sur GitHub).
+
 ## [0.3.0] - 2026-12-23
 
 ### Ajouté
@@ -19,13 +30,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et respe
 - **Actions groupées dans « Installés »** : cases à cocher, « Tout sélectionner » et « Supprimer la sélection ». Les éléments détectés sur le système sont envoyés à la corbeille (`gio trash`) avant suppression définitive.
 - **Fedora Silverblue / Kinoite** : détection du système immuable et installation des composants avec `rpm-ostree install --idempotent --allow-inactive`, avec message de redémarrage.
 - **Mises à jour de l'application plus fiables** : cache de vérification (10 minutes, `~/.cache/fedora-theme-studio/update-check.json`), repli sur le flux Atom GitHub quand l'API est limitée, et recherche manuelle qui ignore le cache.
-- **Paquet RPM Fedora** : le workflow de release construit aussi `fedora-theme-studio-<version>.rpm` (paquet sans architecture, dépendances `python3`, `python3-gobject`, `gtk4`, `libadwaita`, `vte291-gtk4`, spécification `packaging/fedora-theme-studio.spec`) et le joint à la release. Installation avec `sudo dnf install <fichier.rpm>` (ou `rpm-ostree install` sur Silverblue / Kinoite).
 
 ### Modifié
 - **Terminal et journal** : journal coloré par niveau (erreurs, succès, avertissements, commandes), filtre texte, copie du journal, limite de 3000 lignes, défilement intelligent. Terminal relancable (« Relancer le shell »), écran effaçable, couleurs sombres, panneau redimensionnable entre journal et terminal.
 - **Téléchargement direct depuis une fiche** : barre de progression visuelle avec pourcentage et archive conservée par catégorie.
 - **Paramètres** : section « Téléchargements, archives et restauration » (points de restauration automatiques, installation automatique, fichier local).
-- **Documentation** : procédure simple de publication d'une version (tag `vX.Y.Z`, workflow GitHub « Release », vérification de la release et de `check_for_update`) dans README et INSTRUCTION.
 - **Logo de la page À propos réduit de moitié** (64 px au lieu de 128 px).
 - **En-tête** : les onglets s'adaptent à la largeur (icônes seules si nécessaire) pour ne plus couper « Terminal ».
 - **Taille des archives** : les petits fichiers affichent leur taille en octets (au lieu de « taille inconnue »).

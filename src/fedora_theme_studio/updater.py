@@ -14,7 +14,7 @@ import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Sequence
 
 from . import __app_id__, __version__
 from .config import APP_STATE_DIR_NAME, GITHUB_REPO, USER_AGENT
@@ -42,6 +42,9 @@ class ReleaseInfo:
     asset_url: str
     asset_name: str
     asset_size: int
+    rpm_url: str = ""
+    rpm_name: str = ""
+    rpm_size: int = 0
 
 
 def parse_version(value: str) -> tuple[int, ...]:
@@ -89,6 +92,16 @@ def _find_release_asset(release: dict, version: str) -> dict | None:
         name = str(asset.get("name") or "").lower()
         if name.startswith("fedora-theme-studio") and name.endswith(".zip") and asset.get("browser_download_url"):
             return asset
+    return None
+
+
+def _find_rpm_asset(release: dict, version: str) -> dict | None:
+    """Cherche la pièce jointe RPM de la release (nom versionné, puis nom fixe « latest »)."""
+    assets = release.get("assets") or []
+    for wanted in (f"fedora-theme-studio-{version}.rpm", f"fedora-theme-studio-latest.rpm"):
+        for asset in assets:
+            if str(asset.get("name") or "") == wanted and asset.get("browser_download_url"):
+                return asset
     return None
 
 
@@ -207,6 +220,9 @@ def _release_to_dict(info: ReleaseInfo | None) -> dict | None:
         "asset_url": info.asset_url,
         "asset_name": info.asset_name,
         "asset_size": info.asset_size,
+        "rpm_url": info.rpm_url,
+        "rpm_name": info.rpm_name,
+        "rpm_size": info.rpm_size,
     }
 
 
@@ -223,6 +239,9 @@ def _release_from_dict(raw: dict | None) -> ReleaseInfo | None:
             asset_url=str(raw.get("asset_url") or ""),
             asset_name=str(raw.get("asset_name") or ""),
             asset_size=int(raw.get("asset_size") or 0),
+            rpm_url=str(raw.get("rpm_url") or ""),
+            rpm_name=str(raw.get("rpm_name") or ""),
+            rpm_size=int(raw.get("rpm_size") or 0),
         )
     except (TypeError, ValueError):
         return None
@@ -359,6 +378,7 @@ def _check_for_update_remote(repo: str, current: str, timeout: float) -> Release
     if asset is None:
         # Release sans archive jointe : on prend l'archive de l'étiquette.
         return _repository_update(repo, version, current, tag=tag)
+    rpm = _find_rpm_asset(release, version)
     return ReleaseInfo(
         version=version,
         tag=tag,
@@ -368,6 +388,9 @@ def _check_for_update_remote(repo: str, current: str, timeout: float) -> Release
         asset_url=str(asset.get("browser_download_url") or ""),
         asset_name=str(asset.get("name") or _asset_name(version)),
         asset_size=int(asset.get("size") or 0),
+        rpm_url=str(rpm.get("browser_download_url") or "") if rpm else "",
+        rpm_name=str(rpm.get("name") or "") if rpm else "",
+        rpm_size=int(rpm.get("size") or 0) if rpm else 0,
     )
 
 
@@ -427,6 +450,109 @@ def download_update(release: ReleaseInfo, dest_dir: Path, progress: Progress | N
         raise UpdateError(f"Échec du téléchargement de la mise à jour : {exc}") from exc
     report(1.0, "Mise à jour téléchargée")
     return dest
+
+
+RPM_INSTALL_ROOT = Path("/usr/share/fedora-theme-studio")
+
+
+def is_rpm_install(app_root: Path | None = None) -> bool:
+    """Vrai si l'application en cours d'exécution vient du paquet RPM système (/usr/share)."""
+    root = Path(app_root) if app_root is not None else current_app_root()
+    if root is None:
+        return False
+    try:
+        return root.resolve() == RPM_INSTALL_ROOT.resolve()
+    except OSError:
+        return False
+
+
+def download_rpm_update(release: ReleaseInfo, dest_dir: Path, progress: Progress | None = None) -> Path:
+    """Télécharge le paquet RPM de la mise à jour (pièce jointe de la release)."""
+    report = progress or (lambda _f, _m: None)
+    if not release.rpm_url:
+        raise UpdateError(
+            f"La release {release.tag or release.version} ne contient pas de paquet RPM "
+            f"(fedora-theme-studio-{release.version}.rpm)."
+        )
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    name = release.rpm_name or f"fedora-theme-studio-{release.version}.rpm"
+    if not name.endswith(".rpm"):
+        name += ".rpm"
+    dest = dest_dir / re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    part = dest.with_name(dest.name + ".part")
+    report(0.0, f"Téléchargement du paquet RPM {release.version}…")
+    req = urllib.request.Request(release.rpm_url, headers=_github_headers())
+    try:
+        with urllib.request.urlopen(req, timeout=60.0) as resp, part.open("wb") as fh:
+            total = int(resp.headers.get("Content-Length") or release.rpm_size or 0)
+            done = 0
+            while True:
+                chunk = resp.read(262144)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+                fraction = (done / total) if total > 0 else 0.0
+                report(fraction, f"Paquet RPM {release.version}… {done / 1048576:.1f} Mo")
+        part.replace(dest)
+    except urllib.error.HTTPError as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError(f"Téléchargement du paquet RPM refusé (HTTP {exc.code}).") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError(f"Échec du téléchargement du paquet RPM : {exc}") from exc
+    report(1.0, "Paquet RPM téléchargé")
+    return dest
+
+
+def rpm_install_command(
+    rpm_path: Path | str, prefix: Sequence[str] | None = None, immutable: bool | None = None
+) -> list[str]:
+    """Commande d'installation du paquet RPM (dnf classique, ou rpm-ostree sur système immuable)."""
+    from .dependencies import is_immutable_system, privilege_prefix
+
+    if prefix is None:
+        prefix = privilege_prefix()
+    if immutable is None:
+        immutable = is_immutable_system()
+    if immutable:
+        return [*prefix, "rpm-ostree", "install", "--idempotent", "--allow-inactive", str(rpm_path)]
+    return [*prefix, "dnf", "install", "-y", str(rpm_path)]
+
+
+def install_rpm_update(
+    rpm_path: Path,
+    progress: Progress | None = None,
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    prefix: Sequence[str] | None = None,
+    immutable: bool | None = None,
+) -> str:
+    """Installe le paquet RPM de mise à jour sur le système.
+
+    Retourne "installed" (dnf : relance de l'application possible) ou "reboot"
+    (rpm-ostree sur Silverblue/Kinoite : un redémarrage du système est nécessaire).
+    """
+    report = progress or (lambda _f, _m: None)
+    rpm_path = Path(rpm_path)
+    if not rpm_path.is_file():
+        raise UpdateError("Paquet RPM de mise à jour introuvable.")
+    if immutable is None:
+        from .dependencies import is_immutable_system
+
+        immutable = is_immutable_system()
+    command = rpm_install_command(rpm_path, prefix=prefix, immutable=immutable)
+    report(0.0, "Installation du paquet RPM (autorisation requise)…")
+    try:
+        result = runner(command, check=False)
+    except OSError as exc:
+        raise UpdateError(f"Impossible de lancer l'installation du paquet RPM : {exc}") from exc
+    if result.returncode != 0:
+        raise UpdateError(
+            "L'installation du paquet RPM a échoué (mot de passe refusé ou dnf indisponible). "
+            "Installez-le manuellement : sudo dnf install " + str(rpm_path)
+        )
+    report(1.0, "Paquet RPM installé")
+    return "reboot" if immutable else "installed"
 
 
 def _validate_archive(archive: Path) -> None:

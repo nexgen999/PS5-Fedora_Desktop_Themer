@@ -9,7 +9,7 @@
 set -euo pipefail
 
 APP_ID="io.github.nexgen999.FedoraThemeStudio"
-APP_VERSION="0.3.0"
+APP_VERSION="0.3.1"
 REPO="nexgen999/PS5-Fedora_Desktop_Themer"
 PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}"
 BIN_DIR="$HOME/.local/bin"
@@ -117,7 +117,8 @@ SRC_DIR="$SCRIPT_DIR"
 
 if [[ -z "$SRC_DIR" || ! -d "$SRC_DIR/src/fedora_theme_studio" ]]; then
   BOOT_TMP="$(mktemp -d)"
-  ASSET_URL="https://github.com/$REPO/releases/latest/download/fedora-theme-studio-$APP_VERSION.zip"
+  # URL fixe : toujours la dernière release publiée (archive au nom stable « latest »).
+  ASSET_URL="https://github.com/$REPO/releases/latest/download/fedora-theme-studio-latest.zip"
   echo "Téléchargement de l'archive minimale de l'application ($APP_VERSION)…"
   if curl -fsSL "$ASSET_URL" -o "$BOOT_TMP/app.zip" 2>/dev/null && unzip -q "$BOOT_TMP/app.zip" -d "$BOOT_TMP/app"; then
     SRC_DIR="$BOOT_TMP/app"

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nexgen999/PS5-Fedora_Desktop_Themer"><img alt="version" src="https://img.shields.io/badge/version-0.3.0-3584e4?style=flat-square"></a>
+  <a href="https://github.com/nexgen999/PS5-Fedora_Desktop_Themer"><img alt="version" src="https://img.shields.io/badge/version-0.3.1-3584e4?style=flat-square"></a>
   <a href="https://fedoraproject.org/"><img alt="Fedora 45" src="https://img.shields.io/badge/Fedora-45-3c6eb4?style=flat-square"></a>
   <a href="https://www.gtk.org/"><img alt="GTK4 Libadwaita" src="https://img.shields.io/badge/GTK4-Libadwaita-3584e4?style=flat-square"></a>
   <a href="https://www.python.org/"><img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square&logo=python&logoColor=white"></a>
@@ -70,7 +70,8 @@ Le script :
 1. vérifie les composants Fedora nécessaires et **les installe automatiquement** avec
    `sudo dnf install -y python3-gobject gtk4 libadwaita vte291-gtk4` (mot de passe demandé via
    `pkexec` en session graphique, sinon `sudo`) ;
-2. télécharge uniquement l'archive minimale de l'application (`fedora-theme-studio-0.3.0.zip`,
+2. télécharge uniquement l'archive minimale de l'application via une URL fixe
+   (`https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-latest.zip`,
    code + données, sans documentation ni dépôt complet), ou clone le dépôt en dernier recours ;
 3. installe l'application dans `~/.local/share/fedora-theme-studio/app`, le lanceur
    `~/.local/bin/fedora-theme-studio`, l'entrée de menu, l'icône de l'application et le fichier AppStream.
@@ -98,13 +99,24 @@ Chaque release fournit aussi un paquet RPM sans architecture (`fedora-theme-stud
 avec les dépendances `python3`, `python3-gobject`, `gtk4`, `libadwaita` et `vte291-gtk4` :
 
 ```bash
-sudo dnf install https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-0.3.0.rpm
+sudo dnf install https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-latest.rpm
 ```
+
+Cette URL est fixe : elle pointe toujours vers le RPM de la dernière release. Les fichiers
+versionnés (`fedora-theme-studio-<version>.zip` et `fedora-theme-studio-<version>.rpm`)
+restent aussi joints à chaque release.
 
 Le paquet installe l'application dans `/usr/share/fedora-theme-studio`, le lanceur
 `/usr/bin/fedora-theme-studio`, l'entrée de menu, l'icône et les métadonnées AppStream.
 Sur Fedora Silverblue / Kinoite : `rpm-ostree install <fichier.rpm>` puis redémarrez.
 La désinstallation se fait avec `sudo dnf remove fedora-theme-studio`.
+
+### URL fixes de la dernière release
+
+| Fichier | URL fixe |
+| --- | --- |
+| Archive minimale (zip) | `https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-latest.zip` |
+| Paquet RPM Fedora | `https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-latest.rpm` |
 
 ## Composants requis (installés automatiquement)
 
@@ -208,6 +220,15 @@ Après l'installation d'une extension, déconnectez-vous puis reconnectez-vous s
    l'application installée (`~/.local/share/fedora-theme-studio/app`).
 4. L'application se relance automatiquement avec `os.execv` sur la nouvelle version.
 
+**Installation par paquet RPM** (`/usr/share/fedora-theme-studio`) : l'auto-update ne remplace
+pas les fichiers système elle-même. Elle télécharge la pièce jointe RPM de la release
+(`fedora-theme-studio-<version>.rpm`, ou à défaut `fedora-theme-studio-latest.rpm`), puis
+l'installe avec `pkexec dnf install -y <fichier.rpm>` (autorisation demandée), ou avec
+`pkexec rpm-ostree install --idempotent --allow-inactive <fichier.rpm>` sur Silverblue / Kinoite.
+Avec `dnf`, l'application redémarre ensuite sur la nouvelle version ; avec `rpm-ostree`, un
+redémarrage du système est demandé. Le paquet peut aussi être mis à jour à la main avec
+`sudo dnf upgrade fedora-theme-studio`.
+
 Le menu principal permet de désactiver les mises à jour automatiques, de désactiver le redémarrage
 automatique, ou de lancer une recherche manuelle. Si la release ne contient pas l'archive minimale,
 l'application le signale et ne télécharge pas les sources complètes.
@@ -244,9 +265,19 @@ curl -s https://api.github.com/repos/nexgen999/PS5-Fedora_Desktop_Themer/release
 PYTHONPATH=src python3 -c "from fedora_theme_studio import updater; print(updater.check_for_update(current='0.3.0', use_cache=False))"
 ```
 
-Résultat attendu : à l'étape 4, `vX.Y.Z` avec les archives `fedora-theme-studio-X.Y.Z.zip` et
-`fedora-theme-studio-X.Y.Z.rpm` ; à l'étape 5, `ReleaseInfo(version='X.Y.Z', tag='vX.Y.Z', ...)`
-avec l'URL `.../releases/download/vX.Y.Z/fedora-theme-studio-X.Y.Z.zip`.
+Résultat attendu : à l'étape 4, `vX.Y.Z` avec les quatre pièces jointes `fedora-theme-studio-X.Y.Z.zip`,
+`fedora-theme-studio-X.Y.Z.rpm`, `fedora-theme-studio-latest.zip` et `fedora-theme-studio-latest.rpm` ;
+à l'étape 5, `ReleaseInfo(version='X.Y.Z', tag='vX.Y.Z', ...)` avec l'URL
+`.../releases/download/vX.Y.Z/fedora-theme-studio-X.Y.Z.zip` et les champs `rpm_url` / `rpm_name`
+renseignés pour le paquet RPM.
+
+Les pièces jointes `fedora-theme-studio-latest.zip` et `fedora-theme-studio-latest.rpm` donnent
+des URL fixes pour le README et `install.sh` :
+
+```
+https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-latest.zip
+https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-latest.rpm
+```
 
 - Le workflow peut aussi être relancé depuis l'onglet **Actions** du dépôt.
 - Sans tag poussé (pas de release), l'application se rabat sur la branche `main` :

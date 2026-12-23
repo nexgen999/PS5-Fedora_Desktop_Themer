@@ -723,12 +723,27 @@ class StudioWindow(Adw.ApplicationWindow):
         self.update_progress.set_visible(True)
         self._show_spinner(True)
         self.update_revealer.set_reveal_child(True)
-        self.journal.append(f"Téléchargement de la mise à jour {info.version} ({info.asset_name})…")
         updates_dir = self.paths.cache_dir / "updates"
-        install_root = updater.default_install_root()
 
         def report(fraction: float, message: str) -> None:
             GLib.idle_add(self._set_update_progress, fraction, message)
+
+        if updater.is_rpm_install():
+            # Installation par paquet RPM système : dnf (ou rpm-ostree sur système immuable).
+            rpm_label = info.rpm_name or f"fedora-theme-studio-{info.version}.rpm"
+            self.journal.append(f"Téléchargement du paquet RPM de la mise à jour {info.version} ({rpm_label})…")
+
+            def work_rpm() -> tuple[str, Path]:
+                rpm_file = updater.download_rpm_update(info, updates_dir, progress=report)
+                report(0.0, "Installation du paquet RPM (autorisation requise)…")
+                mode = updater.install_rpm_update(rpm_file, progress=report)
+                return mode, rpm_file
+
+            run_async(work_rpm, self._on_rpm_update_installed, self._on_update_failed)
+            return
+
+        self.journal.append(f"Téléchargement de la mise à jour {info.version} ({info.asset_name})…")
+        install_root = updater.default_install_root()
 
         def work() -> Path:
             archive = updater.download_update(info, updates_dir, progress=report)
@@ -736,6 +751,28 @@ class StudioWindow(Adw.ApplicationWindow):
             return updater.apply_update(archive, install_root, progress=report)
 
         run_async(work, self._on_update_installed, self._on_update_failed)
+
+    def _on_rpm_update_installed(self, result: tuple[str, Path]) -> None:
+        mode, rpm_file = result
+        version = self._pending_release.version if self._pending_release else ""
+        if mode == "reboot":
+            self._updating = False
+            self._show_spinner(False)
+            self.update_progress.set_fraction(1.0)
+            self.update_label.set_text("Mise à jour installée — redémarrez le système")
+            self.update_icon_button.remove_css_class("update-available")
+            self.update_icon_button.set_tooltip_text(f"Mise à jour {version} installée — redémarrage du système requis")
+            self.update_button.set_visible(False)
+            self._pending_release = None
+            self._restart_root = None
+            self.journal.append(
+                f"Paquet RPM {rpm_file.name} installé par rpm-ostree. Redémarrez le système pour utiliser la version {version}."
+            )
+            self.toast("Mise à jour installée. Redémarrez le système.")
+            return
+        self.journal.append(f"Paquet RPM {rpm_file.name} installé par dnf.")
+        root = updater.current_app_root() or updater.RPM_INSTALL_ROOT
+        self._on_update_installed(root)
 
     def _show_spinner(self, visible: bool) -> None:
         self.update_spinner.set_visible(visible)

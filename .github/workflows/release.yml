@@ -85,6 +85,17 @@ jobs:
           rpm -qp --requires "dist/${{ steps.version.outputs.rpm }}"
           rpm -qlp "dist/${{ steps.version.outputs.rpm }}"
 
+      - name: Add fixed-name (latest) assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Deux noms fixes pour des URL d'installation stables :
+          #   .../releases/latest/download/fedora-theme-studio-latest.zip
+          #   .../releases/latest/download/fedora-theme-studio-latest.rpm
+          cp "dist/${{ steps.version.outputs.asset }}" dist/fedora-theme-studio-latest.zip
+          cp "dist/${{ steps.version.outputs.rpm }}" dist/fedora-theme-studio-latest.rpm
+          ls -l dist
+
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -93,5 +104,7 @@ jobs:
           files: |
             dist/${{ steps.version.outputs.asset }}
             dist/${{ steps.version.outputs.rpm }}
+            dist/fedora-theme-studio-latest.zip
+            dist/fedora-theme-studio-latest.rpm
           generate_release_notes: false
           body_path: CHANGELOG.md

@@ -630,5 +630,130 @@ class DiagnosticsTests(FeatureTestBase):
         self.assertEqual(status, "compatible")
 
 
+class RpmUpdateTests(unittest.TestCase):
+    def _release(self, assets: list[dict]) -> dict:
+        return {
+            "tag_name": "v9.0.0",
+            "name": "9.0.0",
+            "body": "Notes",
+            "html_url": "https://github.com/x/y/releases/tag/v9.0.0",
+            "assets": assets,
+        }
+
+    def test_check_for_update_exposes_rpm_asset_and_cache(self) -> None:
+        original = updater.fetch_latest_release
+        assets = [
+            {"name": "Source code (zip)", "browser_download_url": "https://dl/src.zip"},
+            {"name": "fedora-theme-studio-9.0.0.zip", "browser_download_url": "https://dl/app.zip", "size": 10},
+            {"name": "fedora-theme-studio-latest.zip", "browser_download_url": "https://dl/latest.zip", "size": 10},
+            {"name": "fedora-theme-studio-9.0.0.rpm", "browser_download_url": "https://dl/app.rpm", "size": 20},
+            {"name": "fedora-theme-studio-latest.rpm", "browser_download_url": "https://dl/latest.rpm", "size": 21},
+        ]
+        updater.fetch_latest_release = lambda repo=updater.GITHUB_REPO, timeout=20.0: self._release(assets)  # type: ignore[assignment]
+        self.addCleanup(setattr, updater, "fetch_latest_release", original)
+        with tempfile.TemporaryDirectory() as tmp:
+            cache_dir = Path(tmp)
+            info = updater.check_for_update(current="1.0.0", cache_dir=cache_dir, use_cache=False)
+            assert info is not None
+            self.assertEqual(info.asset_name, "fedora-theme-studio-9.0.0.zip")
+            self.assertEqual(info.rpm_url, "https://dl/app.rpm")
+            self.assertEqual(info.rpm_name, "fedora-theme-studio-9.0.0.rpm")
+            self.assertEqual(info.rpm_size, 20)
+            cached = updater.check_for_update(current="1.0.0", cache_dir=cache_dir, use_cache=True)
+            assert cached is not None
+            self.assertEqual(cached.rpm_url, "https://dl/app.rpm")
+            self.assertEqual((cached.rpm_name, cached.rpm_size), ("fedora-theme-studio-9.0.0.rpm", 20))
+            # Release avec seulement le nom fixe « latest » : le RPM est quand même trouvé.
+            only_latest = [assets[1], assets[4]]
+            updater.fetch_latest_release = lambda repo=updater.GITHUB_REPO, timeout=20.0: self._release(only_latest)  # type: ignore[assignment]
+            info2 = updater.check_for_update(current="1.0.0", cache_dir=Path(tmp) / "c2", use_cache=False)
+            assert info2 is not None
+            self.assertEqual(info2.rpm_name, "fedora-theme-studio-latest.rpm")
+            self.assertEqual(info2.rpm_url, "https://dl/latest.rpm")
+            # Release sans RPM : champ vide.
+            no_rpm = [assets[1]]
+            updater.fetch_latest_release = lambda repo=updater.GITHUB_REPO, timeout=20.0: self._release(no_rpm)  # type: ignore[assignment]
+            info3 = updater.check_for_update(current="1.0.0", cache_dir=Path(tmp) / "c3", use_cache=False)
+            assert info3 is not None
+            self.assertEqual(info3.rpm_url, "")
+
+    def test_download_rpm_update_from_release_url(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "source.rpm"
+            source.write_bytes(b"rpm-content")
+            release = updater.ReleaseInfo(
+                version="9.0.0",
+                tag="v9.0.0",
+                name="9.0.0",
+                notes="",
+                page_url="",
+                asset_url="https://dl/app.zip",
+                asset_name="fedora-theme-studio-9.0.0.zip",
+                asset_size=10,
+                rpm_url=source.as_uri(),
+                rpm_name="fedora-theme-studio-9.0.0.rpm",
+                rpm_size=len(b"rpm-content"),
+            )
+            steps: list[float] = []
+            dest = updater.download_rpm_update(release, base / "dl", progress=lambda f, _m: steps.append(f))
+            self.assertEqual(dest.name, "fedora-theme-studio-9.0.0.rpm")
+            self.assertEqual(dest.read_bytes(), b"rpm-content")
+            self.assertEqual(steps[-1], 1.0)
+            self.assertFalse(dest.with_name(dest.name + ".part").exists())
+            # Sans RPM dans la release : erreur claire.
+            no_rpm = updater.ReleaseInfo("9.0.0", "v9.0.0", "9.0.0", "", "", "https://dl/app.zip", "a.zip", 10)
+            with self.assertRaises(updater.UpdateError):
+                updater.download_rpm_update(no_rpm, base / "dl2")
+
+    def test_rpm_install_command_and_install(self) -> None:
+        rpm = "/tmp/fedora-theme-studio-9.0.0.rpm"
+        self.assertEqual(
+            updater.rpm_install_command(rpm, prefix=["pkexec"], immutable=False),
+            ["pkexec", "dnf", "install", "-y", rpm],
+        )
+        self.assertEqual(
+            updater.rpm_install_command(rpm, prefix=["pkexec"], immutable=True),
+            ["pkexec", "rpm-ostree", "install", "--idempotent", "--allow-inactive", rpm],
+        )
+        self.assertEqual(updater.rpm_install_command(rpm, prefix=[], immutable=False), ["dnf", "install", "-y", rpm])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fedora-theme-studio-9.0.0.rpm"
+            path.write_bytes(b"rpm")
+            calls: list[list[str]] = []
+
+            def ok(command, check=False):
+                calls.append(list(command))
+                return _Completed(0, "", "")
+
+            self.assertEqual(updater.install_rpm_update(path, runner=ok, prefix=[], immutable=False), "installed")
+            self.assertEqual(calls[0], ["dnf", "install", "-y", str(path)])
+            self.assertEqual(updater.install_rpm_update(path, runner=ok, prefix=["pkexec"], immutable=True), "reboot")
+            self.assertEqual(
+                calls[1], ["pkexec", "rpm-ostree", "install", "--idempotent", "--allow-inactive", str(path)]
+            )
+
+            def refused(command, check=False):
+                return _Completed(1, "", "refusé")
+
+            with self.assertRaises(updater.UpdateError):
+                updater.install_rpm_update(path, runner=refused, prefix=[], immutable=False)
+            with self.assertRaises(updater.UpdateError):
+                updater.install_rpm_update(Path(tmp) / "absent.rpm", runner=ok, prefix=[], immutable=False)
+
+    def test_is_rpm_install_and_workflow_latest_assets(self) -> None:
+        self.assertTrue(updater.is_rpm_install(Path("/usr/share/fedora-theme-studio")))
+        self.assertFalse(updater.is_rpm_install(Path("/tmp/repo")))
+        self.assertFalse(updater.is_rpm_install(Path("/home/user/.local/share/fedora-theme-studio/app")))
+        workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        for name in (
+            "fedora-theme-studio-latest.zip",
+            "fedora-theme-studio-latest.rpm",
+            "steps.version.outputs.asset",
+            "steps.version.outputs.rpm",
+        ):
+            self.assertIn(name, workflow)
+
+
 if __name__ == "__main__":
     unittest.main()

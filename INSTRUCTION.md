@@ -1,4 +1,4 @@
-# Guide d'utilisation — Fedora Theme Studio 0.3.0
+# Guide d'utilisation — Fedora Theme Studio 0.3.1
 
 Ce document explique comment installer, utiliser et mettre à jour Fedora Theme Studio sur Fedora 45 avec GNOME.
 
@@ -44,8 +44,12 @@ Options : `./install.sh --skip-deps` (ne pas installer les paquets Fedora) et
 ### Option C — paquet RPM Fedora (release GitHub)
 
 ```bash
-sudo dnf install https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-0.3.0.rpm
+sudo dnf install https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest/download/fedora-theme-studio-latest.rpm
 ```
+
+Cette URL fixe pointe toujours vers le RPM de la dernière release (le zip a aussi une URL fixe :
+`.../releases/latest/download/fedora-theme-studio-latest.zip`). Les fichiers versionnés
+`fedora-theme-studio-<version>.rpm` et `.zip` restent joints à chaque release.
 
 Le paquet est sans architecture et déclare les dépendances `python3`, `python3-gobject`, `gtk4`,
 `libadwaita` et `vte291-gtk4`. Il installe l'application dans `/usr/share/fedora-theme-studio`,
@@ -154,6 +158,12 @@ Par défaut, l'application :
 3. remplace atomiquement son dossier installé ;
 4. redémarre automatiquement sur la nouvelle version.
 
+**Si l'application vient du paquet RPM** (`/usr/share/fedora-theme-studio`) : elle télécharge le
+RPM de la release (`fedora-theme-studio-<version>.rpm`, ou `fedora-theme-studio-latest.rpm`) puis
+l'installe avec `pkexec dnf install -y <fichier.rpm>` (autorisation demandée) et redémarre.
+Sur Silverblue / Kinoite, elle utilise `pkexec rpm-ostree install --idempotent --allow-inactive`
+et demande un redémarrage du système. Mise à jour manuelle possible : `sudo dnf upgrade fedora-theme-studio`.
+
 Le bandeau en haut de la fenêtre affiche la progression. En cas d'échec, il propose **Réessayer**.
 
 Dans le menu **☰** :
@@ -168,8 +178,10 @@ Dans le menu **☰** :
 
 Le principe : pousser le tag `vX.Y.Z` déclenche le workflow GitHub Actions « Release ».
 Ce workflow construit l'archive minimale `fedora-theme-studio-X.Y.Z.zip` et le paquet RPM
-`fedora-theme-studio-X.Y.Z.rpm` (spécification `packaging/fedora-theme-studio.spec`), puis crée
-la release GitHub avec ces deux pièces jointes. L'application la trouve ensuite avec `check_for_update`.
+`fedora-theme-studio-X.Y.Z.rpm` (spécification `packaging/fedora-theme-studio.spec`), en fait des
+copies aux noms fixes `fedora-theme-studio-latest.zip` et `fedora-theme-studio-latest.rpm`, puis
+crée la release GitHub avec ces quatre pièces jointes. L'application la trouve ensuite avec
+`check_for_update`.
 
 1. Préparez la version :
    - `__version__` dans `src/fedora_theme_studio/__init__.py` ;
@@ -199,8 +211,8 @@ la release GitHub avec ces deux pièces jointes. L'application la trouve ensuite
      | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['tag_name'], [(a['name'], a['size']) for a in d['assets']])"
    ```
 
-   Attendu : `vX.Y.Z ['fedora-theme-studio-X.Y.Z.zip', <taille>]` suivi du RPM
-   `fedora-theme-studio-X.Y.Z.rpm` (le script ci-dessus affiche la liste des deux pièces jointes).
+   Attendu : `vX.Y.Z` avec `fedora-theme-studio-X.Y.Z.zip`, `fedora-theme-studio-X.Y.Z.rpm`,
+   `fedora-theme-studio-latest.zip` et `fedora-theme-studio-latest.rpm`.
 
 5. Vérifiez que l'application voit la mise à jour (remplacez `0.3.0` par la version précédente) :
 
