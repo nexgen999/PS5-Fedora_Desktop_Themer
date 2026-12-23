@@ -198,17 +198,48 @@ Le menu principal permet de désactiver les mises à jour automatiques, de désa
 automatique, ou de lancer une recherche manuelle. Si la release ne contient pas l'archive minimale,
 l'application le signale et ne télécharge pas les sources complètes.
 
-Pour publier une version :
+### Publier une nouvelle version (mainteneur)
+
+Le principe : un tag `vX.Y.Z` poussé déclenche le workflow GitHub Actions « Release »,
+qui construit le zip minimal et crée la release. L'application la trouve ensuite avec
+`check_for_update`.
 
 ```bash
-# 1. Mettre à jour src/fedora_theme_studio/__init__.py (__version__) et CHANGELOG.md
-# 2. Commit, puis tag et push :
-git tag v0.3.0
-git push origin v0.3.0
+# 1. Préparer la version
+#    - __version__ dans src/fedora_theme_studio/__init__.py
+#    - CHANGELOG.md et data/io.github.nexgen999.FedoraThemeStudio.metainfo.xml
+#    - README / INSTRUCTION si besoin
+
+# 2. Vérifier, committer et pousser sur main
+python3 -m compileall -q src tests
+python3 -m unittest discover -s tests
+git add -A && git commit -m "Version X.Y.Z"
+git push origin main
+
+# 3. Pousser le tag (déclenche le workflow « Release »)
+git tag -a vX.Y.Z -m "Fedora Theme Studio X.Y.Z"
+git push origin vX.Y.Z
+
+# 4. Attendre 1 à 2 min, puis vérifier la release et son zip
+curl -s https://api.github.com/repos/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['tag_name'], [(a['name'], a['size']) for a in d['assets']])"
+
+# 5. Vérifier que l'application voit la mise à jour (remplacer 0.3.0 par la version précédente)
+PYTHONPATH=src python3 -c "from fedora_theme_studio import updater; print(updater.check_for_update(current='0.3.0', use_cache=False))"
 ```
 
-Le workflow `.github/workflows/release.yml` construit l'archive minimale et crée la release GitHub.
-Les utilisateurs reçoivent alors la mise à jour automatiquement.
+Résultat attendu : à l'étape 4, `vX.Y.Z` et l'archive `fedora-theme-studio-X.Y.Z.zip` ;
+à l'étape 5, `ReleaseInfo(version='X.Y.Z', tag='vX.Y.Z', ...)` avec l'URL
+`.../releases/download/vX.Y.Z/fedora-theme-studio-X.Y.Z.zip`.
+
+- Le workflow peut aussi être relancé depuis l'onglet **Actions** du dépôt.
+- Sans tag poussé (pas de release), l'application se rabat sur la branche `main` :
+  la mise à jour marche quand même, mais avec l'archive complète du dépôt.
+- Si le tag est poussé depuis un ordinateur sans accès GitHub configuré, créez la release
+  dans l'interface GitHub (Releases → Draft a new release → tag `vX.Y.Z`) : le workflow
+  ajoute l'archive automatiquement. Avec Freebuff, demandez simplement « publie la release ».
+- Ne jamais publier une release avec uniquement « Source code » : le zip
+  `fedora-theme-studio-X.Y.Z.zip` doit être joint.
 
 ## Utilisation
 

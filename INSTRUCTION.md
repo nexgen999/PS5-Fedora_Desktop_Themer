@@ -154,24 +154,67 @@ Dans le menu **☰** :
 
 ## 8. Publier une nouvelle version (mainteneur)
 
-1. Modifiez `src/fedora_theme_studio/__init__.py` (`__version__`) et complétez `CHANGELOG.md`.
-2. Commit et push sur `main`.
-3. Créez et poussez un tag :
+Le principe : pousser le tag `vX.Y.Z` déclenche le workflow GitHub Actions « Release ».
+Ce workflow construit l'archive minimale `fedora-theme-studio-X.Y.Z.zip` et crée la release
+GitHub avec cette pièce jointe. L'application la trouve ensuite avec `check_for_update`.
+
+1. Préparez la version :
+   - `__version__` dans `src/fedora_theme_studio/__init__.py` ;
+   - `CHANGELOG.md` (section `## [X.Y.Z]`) et `data/io.github.nexgen999.FedoraThemeStudio.metainfo.xml` ;
+   - README / INSTRUCTION si des fonctionnalités changent.
+2. Vérifiez, committez et poussez sur `main` :
 
    ```bash
-   git tag v0.2.0
-   git push origin v0.2.0
+   python3 -m compileall -q src tests
+   python3 -m unittest discover -s tests
+   git add -A && git commit -m "Version X.Y.Z"
+   git push origin main
    ```
 
-4. Le workflow GitHub Actions `.github/workflows/release.yml` construit l'archive minimale
-   `dist/fedora-theme-studio-0.2.0.zip` et crée la release GitHub avec cette pièce jointe.
-5. Les applications installées détectent la release et se mettent à jour seules.
+3. Créez et poussez le tag :
+
+   ```bash
+   git tag -a vX.Y.Z -m "Fedora Theme Studio X.Y.Z"
+   git push origin vX.Y.Z
+   ```
+
+4. Attendez 1 à 2 minutes, puis vérifiez que la release et son zip sont publiés
+   (onglet **Actions** : le workflow « Release » doit être vert) :
+
+   ```bash
+   curl -s https://api.github.com/repos/nexgen999/PS5-Fedora_Desktop_Themer/releases/latest \
+     | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['tag_name'], [(a['name'], a['size']) for a in d['assets']])"
+   ```
+
+   Attendu : `vX.Y.Z ['fedora-theme-studio-X.Y.Z.zip', <taille>]`.
+
+5. Vérifiez que l'application voit la mise à jour (remplacez `0.3.0` par la version précédente) :
+
+   ```bash
+   PYTHONPATH=src python3 -c "from fedora_theme_studio import updater; print(updater.check_for_update(current='0.3.0', use_cache=False))"
+   ```
+
+   Attendu : `ReleaseInfo(version='X.Y.Z', tag='vX.Y.Z', ...)` avec une URL
+   `https://github.com/nexgen999/PS5-Fedora_Desktop_Themer/releases/download/vX.Y.Z/fedora-theme-studio-X.Y.Z.zip`.
+   Un `None` signifie que la version locale est déjà à jour ou que la release manque.
+
+6. Les applications installées détectent la release et se mettent à jour seules.
+
+Remarques :
+
+- Sans accès GitHub en ligne de commande (pas de jeton), créez la release dans l'interface
+  GitHub : **Releases → Draft a new release**, tag `vX.Y.Z`, puis **Publish release**.
+  Le workflow ajoute l'archive automatiquement.
+- Avec Freebuff, demandez « publie la release » : le tag est poussé et la release est vérifiée.
+- Si aucun tag n'est poussé, l'application se rabat sur la branche `main` : la mise à jour
+  fonctionne quand même, mais avec le zip complet du dépôt.
 
 ## 9. Dépannage
 
 - **« GTK 4 / Libadwaita manquant »** : l'application tente `dnf install -y` automatiquement. En cas d'échec, installez `python3-gobject gtk4 libadwaita` manuellement puis relancez.
 - **Aucune mise à jour détectée** : vérifiez que la release GitHub contient bien
-  `fedora-theme-studio-<version>.zip` (pas seulement « Source code »).
+  `fedora-theme-studio-<version>.zip` (pas seulement « Source code ») et que le workflow
+  « Release » est vert dans l'onglet **Actions**.
 - **Limite de l'API gnome-look.org** : patientez quelques minutes (trop de requêtes depuis la même adresse).
 - **Le thème GNOME Shell n'apparaît pas** : activez l'extension *User Themes* dans GNOME.
 - **Extension non détectée** : déconnectez-vous puis reconnectez-vous.
